@@ -1,10 +1,12 @@
-"""Diag Store Tree v3 (read-only, 1 bot) — FORMAT PROTOBUF BENAR + SendDeviceId.
+"""Diag Store Tree v4 (read-only, 1 bot) — FORMAT PROTOBUF BENAR + decode benar.
 
-v3 = v2 + SATU perubahan: kirim SendDeviceId ('Analytics/deviceId')
-sesudah jendela login, sebelum semua RoomEvent — persis pola buy_diag.py
-yang TERBUKTI dibalas server. v2 (tanpa SendDeviceId) 0 hit di 2 run
-(2026-11-27 dan 2026-12-03, login+alokasi OK, ratusan frame mengalir).
-Tidak ada perubahan lain: varian, payload, dan parser sama dengan v2.
+v4 = v3 + DUA perbaikan parser (tanpa perubahan kiriman):
+(1) decode_frame: read_varint lokal mengembalikan POSISI BARU, jadi nama
+RoomEvent mulai di frame[n], bukan frame[1+n]; v2/v3 geser 1 byte
+("backpack" terbaca "ackpack") sehingga SEMUA respons terlewat meski
+tiba. (2) try_parse_response tidak lagi menolak frame tanpa f1 varint:
+protobuf menghilangkan nilai default, jadi respons gagal (Successful
+false) tidak membawa f1 sama sekali.
 
 
 Revisi dari v1 (24 varian JSON/string mentah -> 0 balasan): dari dump
@@ -166,10 +168,12 @@ def try_parse_response(data, wanted_ids):
     fields = pb_fields(data)
     if not fields:
         return None
+    # Respons sukses membawa f1 Successful=true; respons GAGAL tidak
+    # membawa f1 sama sekali (protobuf menghilangkan nilai default false).
+    # Jadi JANGAN tolak frame tanpa f1 varint: coba urai f3 sebagai
+    # StoreTreeData dulu.
     f1 = [v for (f, wt, v) in fields if f == 1 and wt == 0]
-    if not f1 or f1[0] not in (0, 1):
-        return None
-    ok = bool(f1[0])
+    ok = bool(f1[0]) if f1 else None
     # GetStoreTreeResponse: f3 = StoreTreeData
     for (f, wt, v) in fields:
         if f == 3 and wt == 2:
@@ -206,17 +210,21 @@ def try_parse_response(data, wanted_ids):
 
 
 def decode_frame(frame):
+    # FORMAT BENAR (gift_diag.decode_room_event): read_varint di sini
+    # mengembalikan (nilai, POSISI BARU), jadi nama mulai di frame[n],
+    # BUKAN frame[1+n]. v2/v3 memakai 1+n -> nama dan payload geser 1
+    # byte ("backpack" terbaca "ackpack"), semua respons terlewat.
     if not frame:
         return None, b"", None
     t = frame[0]
     if t == 0x08 and len(frame) >= 2:
         ln, n = read_varint(frame, 1)
-        if ln is not None and 1 + n + ln <= len(frame):
+        if ln is not None and n + ln <= len(frame):
             try:
-                name = frame[1 + n:1 + n + ln].decode("utf-8")
+                name = frame[n:n + ln].decode("utf-8")
             except Exception:
                 name = None
-            return name, frame[1 + n + ln:], t
+            return name, frame[n + ln:], t
     return None, frame, t
 
 
