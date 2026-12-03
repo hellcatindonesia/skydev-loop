@@ -1,4 +1,4 @@
-"""Diag Store Tree v7 (read-only, 1 bot) — hitung ID unik.
+"""Diag Store Tree v8 (read-only, 1 bot) — hitung harga per item.
 
 v4 = v3 + DUA perbaikan parser (tanpa perubahan kiriman):
 (1) decode_frame: read_varint lokal mengembalikan POSISI BARU, jadi nama
@@ -125,7 +125,7 @@ def s(b):
 def parse_item(data, depth=0):
     it = {"kind": None, "itemId": None, "category": None, "name": None,
           "soft": None, "hard": None, "arcade": None, "groupId": None,
-          "sub": []}
+          "event": [], "sub": []}
     for f, wt, v in pb_fields(data):
         if f == 1 and wt == 0:
             it["kind"] = v
@@ -145,6 +145,14 @@ def parse_item(data, depth=0):
             it["groupId"] = s(v)
         elif f == 10 and wt == 2 and depth < 3:
             it["sub"].append(parse_item(v, depth + 1))
+        elif f == 11 and wt == 2:
+            ev = {}
+            for (gf, gwt, gv) in pb_fields(v):
+                if gwt == 2:
+                    ev[f"f{gf}"] = s(gv)
+                elif gwt == 0:
+                    ev[f"f{gf}"] = gv
+            it["event"].append(ev)
     return it
 
 
@@ -186,6 +194,23 @@ def summarize_tree(td):
 
     _jalan(td.get("items") or [])
     semua_id = [it.get("itemId") for it in _jalan_count(td.get("items") or [])]
+    # Harga per ID unik: soft/hard/arcade/event apa pun yang terisi.
+    per_id = {}
+    for it in _jalan_count(td.get("items") or []):
+        iid = it.get("itemId")
+        if iid is None:
+            continue
+        punya = [k for k in ("soft", "hard", "arcade") if it.get(k) is not None]
+        if it.get("event"):
+            punya.append("event")
+        per_id.setdefault(iid, set()).update(punya)
+    from collections import Counter as _C2
+    pola = _C2(tuple(sorted(v)) for v in per_id.values())
+    gratis = sorted([i for i, v in per_id.items() if not v])
+    contoh_event = []
+    for it in _jalan_count(td.get("items") or []):
+        if it.get("event") and len(contoh_event) < 5:
+            contoh_event.append({"id": it.get("itemId"), "event": it["event"]})
     unik = sorted({i for i in semua_id if i is not None})
     from collections import Counter as _C
     dup = sorted([i for i, c in _C(semua_id).items() if c > 1 and i is not None])
@@ -194,6 +219,10 @@ def summarize_tree(td):
             "total_item": len(semua_id),
             "unique_item": len(unik),
             "duplikat": dup,
+            "harga_pola": {",".join(k) if k else "TANPA_HARGA": c
+                           for k, c in sorted(pola.items())},
+            "gratis_ids": gratis,
+            "contoh_event": contoh_event,
             "ringkas": ringkas}
 
 
@@ -368,6 +397,14 @@ async def probe_once(session, email, password, device_id,
                       f"entries={_tr.get('total_item')} "
                       f"unique={_tr.get('unique_item')} "
                       f"dup={_tr.get('duplikat')}")
+                print(f"    TREE_PRICES id={_tr.get('id')} "
+                      f"{json.dumps(_tr.get('harga_pola'), ensure_ascii=False)}")
+                print(f"    TREE_GRATIS id={_tr.get('id')} "
+                      f"n={len(_tr.get('gratis_ids') or [])} "
+                      f"{json.dumps((_tr.get('gratis_ids') or [])[:60], ensure_ascii=False)}")
+                for _ce in _tr.get("contoh_event") or []:
+                    print(f"    TREE_EVENT id={_tr.get('id')} "
+                          f"{json.dumps(_ce, ensure_ascii=False)}")
             elif name in ("L", "L2", "PST", "store_tree", "pet_store_tree"):
                 print(f"    [?] frame bernama ev={name!r} (bukan respons "
                       f"pohon): {preview(data, 120)}")
