@@ -1,4 +1,4 @@
-"""Diag Store Tree v8 (read-only, 1 bot) — hitung harga per item.
+"""Diag Store Tree v9 (read-only, 1 bot) — dump SEMUA item pohon.
 
 v4 = v3 + DUA perbaikan parser (tanpa perubahan kiriman):
 (1) decode_frame: read_varint lokal mengembalikan POSISI BARU, jadi nama
@@ -193,6 +193,21 @@ def summarize_tree(td):
                 ringkas.append({"TARGET": it, "grup": g})
 
     _jalan(td.get("items") or [])
+    leaves = []
+
+    def _kumpul(ds, grup="?"):
+        for it in ds:
+            g = it.get("groupId") or grup
+            if it.get("sub"):
+                _kumpul(it["sub"], g)
+            elif it.get("itemId") is not None:
+                leaves.append({"id": it["itemId"], "nama": it.get("name"),
+                               "kat": it.get("category"), "grup": g,
+                               "soft": it.get("soft"), "hard": it.get("hard"),
+                               "arcade": it.get("arcade"),
+                               "event": it.get("event") or []})
+
+    _kumpul(td.get("items") or [])
     semua_id = [it.get("itemId") for it in _jalan_count(td.get("items") or [])]
     # Harga per ID unik: soft/hard/arcade/event apa pun yang terisi.
     per_id = {}
@@ -223,6 +238,7 @@ def summarize_tree(td):
                            for k, c in sorted(pola.items())},
             "gratis_ids": gratis,
             "contoh_event": contoh_event,
+            "daun": leaves,
             "ringkas": ringkas}
 
 
@@ -405,6 +421,10 @@ async def probe_once(session, email, password, device_id,
                 for _ce in _tr.get("contoh_event") or []:
                     print(f"    TREE_EVENT id={_tr.get('id')} "
                           f"{json.dumps(_ce, ensure_ascii=False)}")
+                if _tr.get("id"):
+                    for _lf in _tr.get("daun") or []:
+                        print(f"    TREE_ITEM "
+                              f"{json.dumps(_lf, ensure_ascii=False)}")
             elif name in ("L", "L2", "PST", "store_tree", "pet_store_tree"):
                 print(f"    [?] frame bernama ev={name!r} (bukan respons "
                       f"pohon): {preview(data, 120)}")
