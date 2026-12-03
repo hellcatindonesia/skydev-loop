@@ -1,0 +1,50 @@
+name: DIAG World Store Buy (1 bot)
+
+# Diag sekali jalan (bukan produksi), 1 bot login -> baca kendaraan ->
+# beli 1 holdable via RoomEvent "backpack" (BackpackPurchaseRequest:
+# item id + jumlah + StoreTreeId, TANPA offerId) -> beli 1 kendaraan via
+# RoomEvent "vhc" (PurchaseVehiclesRequest: ItemQuantityMap + StoreTreeId)
+# -> baca kendaraan lagi. TIDAK ada kirim ulang. Masing-masing 1 item,
+# jumlah 1. Dibuat 2026-12-03 atas permintaan Bartes: membuktikan jalur
+# beli toko dunia/NPC di map yang tidak pakai offerId.
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: "Email bot"
+        required: true
+        default: "pkxdshop.id@gmail.com"
+      password:
+        description: "Password bot (ROTASI sesudah tes)"
+        required: true
+      device_id:
+        description: "Device ID bot (kosong = bawaan probe)"
+        required: false
+        default: ""
+      holdable_id:
+        description: "ID item holdable yang dibeli (1x)"
+        required: false
+        default: "2418"
+      vehicle_id:
+        description: "ID item kendaraan yang dibeli (1x)"
+        required: false
+        default: "3553"
+      wait:
+        description: "Detik drain per fase"
+        required: false
+        default: "20"
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install curl_cffi urllib3
+      - run: python -u worldstore_buy_diag.py --email "${{ inputs.email }}" --password "${{ inputs.password }}" --device-id "${{ inputs.device_id }}" --holdable-id "${{ inputs.holdable_id }}" --vehicle-id "${{ inputs.vehicle_id }}" --wait "${{ inputs.wait }}"
+        env:
+          FSTR_APP_KEY: ${{ secrets.FSTR_APP_KEY }}
+          FSTR_APP_SECRET: ${{ secrets.FSTR_APP_SECRET }}
