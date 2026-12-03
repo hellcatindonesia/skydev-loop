@@ -1,4 +1,4 @@
-"""Diag Store Tree v6 (read-only, 1 bot) — output per baris pendek.
+"""Diag Store Tree v7 (read-only, 1 bot) — hitung ID unik.
 
 v4 = v3 + DUA perbaikan parser (tanpa perubahan kiriman):
 (1) decode_frame: read_varint lokal mengembalikan POSISI BARU, jadi nama
@@ -185,9 +185,15 @@ def summarize_tree(td):
                 ringkas.append({"TARGET": it, "grup": g})
 
     _jalan(td.get("items") or [])
+    semua_id = [it.get("itemId") for it in _jalan_count(td.get("items") or [])]
+    unik = sorted({i for i in semua_id if i is not None})
+    from collections import Counter as _C
+    dup = sorted([i for i, c in _C(semua_id).items() if c > 1 and i is not None])
     return {"id": td.get("id"), "version": td.get("version"),
             "productKey": td.get("productKey"),
-            "total_item": sum(1 for _ in _jalan_count(td.get("items") or [])),
+            "total_item": len(semua_id),
+            "unique_item": len(unik),
+            "duplikat": dup,
             "ringkas": ringkas}
 
 
@@ -358,6 +364,10 @@ async def probe_once(session, email, password, device_id,
                 for _r in _tr.get("ringkas") or []:
                     print(f"    TREE_RINGKAS id={_tr.get('id')} "
                           f"{json.dumps(_r, ensure_ascii=False)}")
+                print(f"    TREE_DEDUP id={_tr.get('id')} "
+                      f"entries={_tr.get('total_item')} "
+                      f"unique={_tr.get('unique_item')} "
+                      f"dup={_tr.get('duplikat')}")
             elif name in ("L", "L2", "PST", "store_tree", "pet_store_tree"):
                 print(f"    [?] frame bernama ev={name!r} (bukan respons "
                       f"pohon): {preview(data, 120)}")
