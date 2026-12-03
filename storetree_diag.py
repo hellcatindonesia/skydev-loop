@@ -1,4 +1,11 @@
-"""Diag Store Tree v2 (read-only, 1 bot) — FORMAT PROTOBUF BENAR.
+"""Diag Store Tree v3 (read-only, 1 bot) — FORMAT PROTOBUF BENAR + SendDeviceId.
+
+v3 = v2 + SATU perubahan: kirim SendDeviceId ('Analytics/deviceId')
+sesudah jendela login, sebelum semua RoomEvent — persis pola buy_diag.py
+yang TERBUKTI dibalas server. v2 (tanpa SendDeviceId) 0 hit di 2 run
+(2026-11-27 dan 2026-12-03, login+alokasi OK, ratusan frame mengalir).
+Tidak ada perubahan lain: varian, payload, dan parser sama dengan v2.
+
 
 Revisi dari v1 (24 varian JSON/string mentah -> 0 balasan): dari dump
 ditemukan pesan protobuf persisnya (namespace Subscription):
@@ -278,6 +285,12 @@ async def probe_once(session, email, password, device_id,
         print("[!] koneksi tertutup saat tunggu login.")
         return hasil
     print("[*] jendela login lewat — mulai kirim.")
+    try:
+        sock.sendall(L.build_room_event_varint(
+            "Analytics/deviceId", device_id.encode("utf-8")))
+        print("[+] SendDeviceId terkirim ('Analytics/deviceId').")
+    except Exception as exc:
+        print(f"[!] kirim SendDeviceId gagal: {exc}")
 
     wanted = ["ugc-builder", "store_tree", "pet_store"]
     variants = build_variants(tree_ids)
