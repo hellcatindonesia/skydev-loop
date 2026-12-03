@@ -1,4 +1,10 @@
-"""Diag World Store Buy v1 (1 bot, pkxdshop) — BELI 1x, TANPA ULANG.
+"""Diag World Store Buy v2 (1 bot, pkxdshop) — BELI 1x, TANPA ULANG.
+
+v2 = v1 + perbaikan parser SAJA (kiriman sama persis): decode_frame
+memakai posisi baru read_varint (v1 geser 1 byte, respons "backpack"/
+"vhc" terlewat), parser mentoleransi EventId=0 yang dihilangkan
+protobuf, dan mode --read-only (hanya baca GetVehicles, tanpa beli)
+untuk verifikasi sesudah tanpa kirim ulang.
 
 Membuktikan jalur beli toko dunia (NPC di map) yang TIDAK pakai offerId:
 
@@ -135,16 +141,19 @@ def req_vehicles_buy(tree_id, item_quantities):
 
 
 def decode_frame(frame):
+    # FORMAT BENAR (gift_diag.decode_room_event): read_varint lokal
+    # mengembalikan (nilai, POSISI BARU) -> nama mulai di frame[n].
+    # v1 memakai 1+n -> geser 1 byte, respons "backpack"/"vhc" terlewat.
     if not frame:
         return None, b""
     if frame[0] == 0x08 and len(frame) >= 2:
         ln, n = read_varint(frame, 1)
-        if ln is not None and 1 + n + ln <= len(frame):
+        if ln is not None and n + ln <= len(frame):
             try:
-                name = frame[1 + n:1 + n + ln].decode("utf-8")
+                name = frame[n:n + ln].decode("utf-8")
             except Exception:
                 name = None
-            return name, frame[1 + n + ln:]
+            return name, frame[n + ln:]
     return None, frame
 
 
@@ -156,14 +165,20 @@ def parse_money(data):
 
 
 def parse_backpack_response(data):
-    res = {"raw_hex": data.hex()[:400]}
+    # EventId=0 (Purchase) DIHILANGKAN protobuf (nilai default), jadi
+    # respons sukses mulai di f2. Jangan syaratkan f1.
+    res = {"raw_hex": data.hex()[:2000]}
+    seen = False
     for f, wt, v in pb_fields(data):
         if f == 1 and wt == 0:
             res["eventId"] = v
+            seen = True
         elif f == 2 and wt == 0:
             res["success"] = bool(v)
+            seen = True
         elif f == 3 and wt == 2:
             res["error"] = s(v)
+            seen = True
         elif f == 4 and wt == 2:
             res["spent"] = parse_money(v)
         elif f == 5 and wt == 2:
@@ -177,15 +192,24 @@ def parse_backpack_response(data):
                     break
                 ids.append(n)
             res["itemIds"] = ids
-    return res if "eventId" in res else None
+    return res if seen else None
 
 
 def parse_vehicles_response(data, want_event):
     fields = pb_fields(data)
     ev = [v for (f, wt, v) in fields if f == 1 and wt == 0]
-    if not ev or ev[0] != want_event:
-        return None
-    res = {"eventId": ev[0], "raw_hex": data.hex()[:400]}
+    if want_event == 0:
+        # GetVehiclesResponse: EventId=0 dihilangkan protobuf -> respons
+        # mulai di f2. Terima bila f1==0 ATAU f1 tak ada tapi f2 ada.
+        has_f2 = any(f == 2 and wt == 0 for (f, wt, v) in fields)
+        if ev and ev[0] != 0:
+            return None
+        if not ev and not has_f2:
+            return None
+    else:
+        if not ev or ev[0] != want_event:
+            return None
+    res = {"eventId": ev[0] if ev else 0, "raw_hex": data.hex()[:2000]}
     for f, wt, v in fields:
         if f == 2 and wt == 0:
             res["isSuccess"] = bool(v)
@@ -212,7 +236,8 @@ def drain_collect(fr, seconds, sink):
 
 
 async def probe_once(session, email, password, device_id,
-                     holdable_id, vehicle_id, wait_seconds):
+                     holdable_id, vehicle_id, wait_seconds,
+                     read_only=False):
     hasil = {"email": email, "login_ok": False, "frames": [],
              "get_before": None, "backpack_buy": None,
              "vehicles_buy": None, "get_after": None}
@@ -276,38 +301,40 @@ async def probe_once(session, email, password, device_id,
             break
     print(f"    -> frame: {names}")
 
-    # Fase B: beli 1 holdable (tanpa ulang).
-    send("backpack",
-         req_backpack_buy("holdables-store-1_94_0",
-                          [holdable_id], [1]),
-         f"BUY holdable item {holdable_id} x1")
-    during = []
-    names = drain_collect(fr, wait_seconds, during)
-    hasil["frames"].append({"fase": "backpack_buy", "names": names,
-                            "sample": during[:6]})
-    for rec in during:
-        parsed = parse_backpack_response(bytes.fromhex(rec["hex"]))
-        if parsed is not None:
-            hasil["backpack_buy"] = parsed
-            print(f"    [!!] backpack buy: {json.dumps(parsed)}")
-            break
-    print(f"    -> frame: {names}")
+    # Fase B: beli 1 holdable (tanpa ulang). Dilewati bila read-only.
+    if not read_only:
+        send("backpack",
+             req_backpack_buy("holdables-store-1_94_0",
+                              [holdable_id], [1]),
+             f"BUY holdable item {holdable_id} x1")
+        during = []
+        names = drain_collect(fr, wait_seconds, during)
+        hasil["frames"].append({"fase": "backpack_buy", "names": names,
+                                "sample": during[:6]})
+        for rec in during:
+            parsed = parse_backpack_response(bytes.fromhex(rec["hex"]))
+            if parsed is not None:
+                hasil["backpack_buy"] = parsed
+                print(f"    [!!] backpack buy: {json.dumps(parsed)}")
+                break
+        print(f"    -> frame: {names}")
 
-    # Fase C: beli 1 kendaraan (tanpa ulang).
-    send("vhc",
-         req_vehicles_buy("vehicles-store-0_2_72", {vehicle_id: 1}),
-         f"BUY vehicle item {vehicle_id} x1")
-    during = []
-    names = drain_collect(fr, wait_seconds, during)
-    hasil["frames"].append({"fase": "vehicles_buy", "names": names,
-                            "sample": during[:6]})
-    for rec in during:
-        parsed = parse_vehicles_response(bytes.fromhex(rec["hex"]), 6)
-        if parsed is not None:
-            hasil["vehicles_buy"] = parsed
-            print(f"    [!!] vehicles buy: {json.dumps(parsed)}")
-            break
-    print(f"    -> frame: {names}")
+    # Fase C: beli 1 kendaraan (tanpa ulang). Dilewati bila read-only.
+    if not read_only:
+        send("vhc",
+             req_vehicles_buy("vehicles-store-0_2_72", {vehicle_id: 1}),
+             f"BUY vehicle item {vehicle_id} x1")
+        during = []
+        names = drain_collect(fr, wait_seconds, during)
+        hasil["frames"].append({"fase": "vehicles_buy", "names": names,
+                                "sample": during[:6]})
+        for rec in during:
+            parsed = parse_vehicles_response(bytes.fromhex(rec["hex"]), 6)
+            if parsed is not None:
+                hasil["vehicles_buy"] = parsed
+                print(f"    [!!] vehicles buy: {json.dumps(parsed)}")
+                break
+        print(f"    -> frame: {names}")
 
     # Fase D: baca kendaraan lagi (verifikasi, read-only).
     send("vhc", req_get_vehicles(), "GET vehicles (sesudah)")
@@ -343,22 +370,25 @@ async def main():
                     default=int(os.getenv("WSB_VEHICLE_ID", "3553")))
     ap.add_argument("--wait", type=int,
                     default=int(os.getenv("WSB_WAIT", "20")))
+    ap.add_argument("--read-only", action="store_true",
+                    default=os.getenv("WSB_READ_ONLY", "") == "1")
     args = ap.parse_args()
     if not args.email or not args.password:
         print("[!] email/password bot wajib diisi.")
         return 1
-    print(f"[*] Diag World Store Buy v1 — bot {args.email} | "
+    print(f"[*] Diag World Store Buy v2 — bot {args.email} | "
           f"holdable={args.holdable_id} vehicle={args.vehicle_id} | "
-          f"tunggu {args.wait} dtk/fase")
+          f"tunggu {args.wait} dtk/fase | read_only={args.read_only}")
     L.QUIET = False
     t0 = time.time()
     async with L.AsyncSession(impersonate="chrome110",
                               verify=False) as session:
         hasil = await probe_once(
             session, args.email, args.password, args.device_id,
-            args.holdable_id, args.vehicle_id, args.wait)
+            args.holdable_id, args.vehicle_id, args.wait,
+            read_only=args.read_only)
     print("=" * 56)
-    print("HASIL WORLD STORE BUY DIAG v1")
+    print("HASIL WORLD STORE BUY DIAG v2")
     print(f"  Login OK: {hasil['login_ok']}")
     print(f"  GET sebelum: {json.dumps(hasil['get_before'])}")
     print(f"  Backpack buy: {json.dumps(hasil['backpack_buy'])}")
