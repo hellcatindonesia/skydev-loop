@@ -495,7 +495,11 @@ async def main():
         else:
             print(f"    - [{h['variant']}] {p}")
     print(f"  Waktu total: {time.time() - t0:.0f} detik")
-    print("STORETREE_JSON:" + json.dumps(hasil, ensure_ascii=False)[:30000])
+    _j = json.dumps(hasil, ensure_ascii=False)
+    _n = 15000
+    _parts = [_j[i:i + _n] for i in range(0, len(_j), _n)] or [""]
+    for _i, _c in enumerate(_parts):
+        print(f"STORETREE_JSON_PART:{_i + 1}/{len(_parts)}:{_c}")
     print("=" * 56)
     return 0
 
