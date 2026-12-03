@@ -1,4 +1,4 @@
-"""Diag Store Tree v5 (read-only, 1 bot) — output TERFILTER.
+"""Diag Store Tree v6 (read-only, 1 bot) — output per baris pendek.
 
 v4 = v3 + DUA perbaikan parser (tanpa perubahan kiriman):
 (1) decode_frame: read_varint lokal mengembalikan POSISI BARU, jadi nama
@@ -352,6 +352,12 @@ async def probe_once(session, email, password, device_id,
                 hasil["hits"].append(hit)
                 print(f"    [!!] HIT ev={name!r}: "
                       f"{json.dumps(parsed, ensure_ascii=False)[:600]}")
+                # v6: baris pendek per entri ringkas (log memotong baris
+                # panjang) + baris khusus untuk item target.
+                _tr = (parsed.get("tree") or {})
+                for _r in _tr.get("ringkas") or []:
+                    print(f"    TREE_RINGKAS id={_tr.get('id')} "
+                          f"{json.dumps(_r, ensure_ascii=False)}")
             elif name in ("L", "L2", "PST", "store_tree", "pet_store_tree"):
                 print(f"    [?] frame bernama ev={name!r} (bukan respons "
                       f"pohon): {preview(data, 120)}")
@@ -416,12 +422,9 @@ async def main():
             print(f"    - [{h['variant']}] {p['kind']} ok={p['successful']} "
                   f"err={p['error']!r} id={td['id']!r} "
                   f"version={td['version']!r} product={td['productKey']!r} "
-                  f"items={len(td['items'])}")
-            for it in td["items"][:8]:
-                print(f"        item kind={it['kind']} id={it['itemId']} "
-                      f"cat={it['category']!r} name={it['name']!r} "
-                      f"soft={it['soft']} hard={it['hard']} "
-                      f"sub={len(it['sub'])}")
+                  f"items={td.get('total_item')}")
+            for _r in td.get("ringkas") or []:
+                print(f"        ringkas {json.dumps(_r, ensure_ascii=False)}")
         else:
             print(f"    - [{h['variant']}] {p}")
     print(f"  Waktu total: {time.time() - t0:.0f} detik")
