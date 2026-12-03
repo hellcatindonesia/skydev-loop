@@ -1,4 +1,8 @@
-"""Diag World Store Buy v3 (1 bot, pkxdshop) — BELI 1 HOLDABLE, TANPA ULANG.
+"""Diag World Store Buy v4 (1 bot, pkxdshop) — BELI 1 HOLDABLE, TANPA ULANG.
+
+v4 = v3 + perbaikan parser respons: hanya frame bernama "backpack" yang
+diurai (v3 false positive dari frame tbulv), dan hex frame backpack
+dicetak utuh sebagai bukti.
 
 v3 = v2 KHUSUS HOLDABLE SAJA (Bartes: fokus holdable, jangan kendaraan):
 TIDAK ADA fase kendaraan sama sekali — tidak baca GetVehicles, tidak
@@ -230,7 +234,9 @@ def drain_collect(fr, seconds, sink):
         name, data = decode_frame(frame)
         key = name if name is not None else "<tanpa-nama>"
         names[key] = names.get(key, 0) + 1
-        sink.append({"event": name, "hex": data.hex()[:300]})
+        # v4: simpan hex LENGKAP (respons backpack ~60 B; potongan 300
+        # karakter dulu cukup, tapi jangan ambil risiko terpotong).
+        sink.append({"event": name, "hex": data.hex()[:2000]})
     return names
 
 
@@ -296,6 +302,14 @@ async def probe_once(session, email, password, device_id,
         hasil["frames"].append({"fase": "backpack_buy", "names": names,
                                 "sample": during[:6]})
         for rec in during:
+            # v4: HANYA frame bernama "backpack" yang boleh diurai sebagai
+            # respons beli. v3 mengurai frame APA PUN dan berhenti di frame
+            # tbulv yang kebetulan punya field varint (false positive
+            # eventId=6), sehingga respons backpack yang asli (1 frame,
+            # tercatat di names) tidak pernah terurai.
+            if rec["event"] != "backpack":
+                continue
+            print(f"    [##] backpack frame hex: {rec['hex']}")
             parsed = parse_backpack_response(bytes.fromhex(rec["hex"]))
             if parsed is not None:
                 hasil["backpack_buy"] = parsed
@@ -331,7 +345,7 @@ async def main():
     if not args.email or not args.password:
         print("[!] email/password bot wajib diisi.")
         return 1
-    print(f"[*] Diag World Store Buy v3 HOLDABLE SAJA — bot {args.email} | "
+    print(f"[*] Diag World Store Buy v4 HOLDABLE SAJA — bot {args.email} | "
           f"holdable={args.holdable_id} x1 | "
           f"tunggu {args.wait} dtk | read_only={args.read_only}")
     L.QUIET = False
@@ -343,7 +357,7 @@ async def main():
             args.holdable_id, args.wait,
             read_only=args.read_only)
     print("=" * 56)
-    print("HASIL WORLD STORE BUY DIAG v3 (HOLDABLE SAJA)")
+    print("HASIL WORLD STORE BUY DIAG v4 (HOLDABLE SAJA)")
     print(f"  Login OK: {hasil['login_ok']}")
     print(f"  Backpack buy: {json.dumps(hasil['backpack_buy'])}")
     print(f"  Waktu total: {time.time() - t0:.0f} detik")
