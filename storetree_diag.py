@@ -1,4 +1,4 @@
-"""Diag Store Tree v4 (read-only, 1 bot) — FORMAT PROTOBUF BENAR + decode benar.
+"""Diag Store Tree v5 (read-only, 1 bot) — output TERFILTER.
 
 v4 = v3 + DUA perbaikan parser (tanpa perubahan kiriman):
 (1) decode_frame: read_varint lokal mengembalikan POSISI BARU, jadi nama
@@ -162,6 +162,35 @@ def parse_tree_data(data):
     return td
 
 
+def _jalan_count(ds):
+    for it in ds:
+        if it.get("sub"):
+            yield from _jalan_count(it["sub"])
+        else:
+            yield it
+
+
+def summarize_tree(td):
+    # v5: log terpotong bila seluruh pohon dicetak (v4). Kembalikan hanya
+    # id/versi + daftar grup (nama+jumlah) + item target 2418/3553.
+    ringkas = []
+
+    def _jalan(ds, grup="?"):
+        for it in ds:
+            g = it.get("groupId") or grup
+            if it.get("sub"):
+                ringkas.append({"grup": g, "jumlah": len(it["sub"])})
+                _jalan(it["sub"], g)
+            elif it.get("itemId") in (2418, 3553):
+                ringkas.append({"TARGET": it, "grup": g})
+
+    _jalan(td.get("items") or [])
+    return {"id": td.get("id"), "version": td.get("version"),
+            "productKey": td.get("productKey"),
+            "total_item": sum(1 for _ in _jalan_count(td.get("items") or [])),
+            "ringkas": ringkas}
+
+
 def try_parse_response(data, wanted_ids):
     """Coba urai sebagai salah satu respons store-tree. Kembalikan dict
     atau None. Guard: id pohon harus cocok dengan yang diminta."""
@@ -182,12 +211,12 @@ def try_parse_response(data, wanted_ids):
                 err = next((s(v2) for (f2, wt2, v2) in fields
                             if f2 == 2 and wt2 == 2), "")
                 return {"kind": "GetStoreTreeResponse", "successful": ok,
-                        "error": err, "tree": td}
+                        "error": err, "tree": summarize_tree(td)}
             if td["id"] and "store" in td["id"]:
                 err = next((s(v2) for (f2, wt2, v2) in fields
                             if f2 == 2 and wt2 == 2), "")
                 return {"kind": "GetStoreTreeResponse?", "successful": ok,
-                        "error": err, "tree": td}
+                        "error": err, "tree": summarize_tree(td)}
     # CheckStoreTreeVersionResponse: f3 = VersionHash string
     for (f, wt, v) in fields:
         if f == 3 and wt == 2 and len(v) >= 6:
