@@ -1,0 +1,41 @@
+name: DIAG Dompet Saat Login (1 bot)
+
+# Diag sekali jalan (bukan produksi), READ-ONLY: 1 bot login ->
+# masuk room -> dengarkan SEMUA frame 20 detik -> catat ke log.
+# TIDAK mengirim RoomEvent buy/spin/claim/pet apa pun; script
+# dompet_probe.py tidak mengimpor kode beli sama sekali.
+# Dibuat 2026-12-09 atas permintaan Bartes: apakah dompet
+# (gems/koin) bisa dibaca saat login tanpa membeli?
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: "Email bot"
+        required: true
+        default: "nb3h8jzhie75qss@icloud.com"
+      password:
+        description: "Password bot (ROTASI sesudah tes)"
+        required: true
+      device_id:
+        description: "Device ID bot (kosong = acak)"
+        required: false
+        default: ""
+      wait:
+        description: "Detik mendengarkan sesudah join"
+        required: false
+        default: "20"
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install curl_cffi urllib3
+      - run: python -u dompet_probe.py --email "${{ inputs.email }}" --password "${{ inputs.password }}" --device-id "${{ inputs.device_id }}" --detik "${{ inputs.wait }}"
+        env:
+          FSTR_APP_KEY: ${{ secrets.FSTR_APP_KEY }}
+          FSTR_APP_SECRET: ${{ secrets.FSTR_APP_SECRET }}
