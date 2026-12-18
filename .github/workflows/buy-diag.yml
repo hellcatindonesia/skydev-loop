@@ -27,9 +27,13 @@ on:
         required: false
         default: ""
       item_id:
-        description: "ID item yang dibeli"
+        description: "ID item tunggal yang dibeli"
         required: false
         default: "4706"
+      item_ids:
+        description: "Daftar ID dipisah koma (menang atas item_id)"
+        required: false
+        default: ""
       store_id:
         description: "Store ID tempat item dibeli"
         required: false
@@ -60,10 +64,11 @@ jobs:
           DB_PASSWORD: ${{ inputs.password }}
           DB_DEVICE_ID: ${{ inputs.device_id }}
           DB_ITEM_ID: ${{ inputs.item_id }}
+          DB_ITEM_IDS: ${{ inputs.item_ids }}
           DB_STORE_ID: ${{ inputs.store_id }}
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python -u buy_diag.py --dry-run --item-id "${{ inputs.item_id }}" --store-id "${{ inputs.store_id }}"
+            python -u buy_diag.py --dry-run
           else
-            python -u buy_diag.py --email "${{ inputs.email }}" --password "${{ inputs.password }}" --device-id "${{ inputs.device_id }}" --item-id "${{ inputs.item_id }}" --store-id "${{ inputs.store_id }}"
+            python -u buy_diag.py
           fi
