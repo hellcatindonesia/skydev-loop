@@ -134,11 +134,19 @@ def _jsonable(v):
     return v
 
 
-def build_buy_payload(item_id, store_id):
-    """BuyItemRequest: f2 Items packed [item_id], f3 StoreIds [store_id].
-    f1 EventId=0 (BuyCommonItem) dihilangkan (proto3 default)."""
+def build_buy_payload(item_ids, store_id):
+    """BuyItemRequest: f2 Items packed, f3 StoreIds [store_id].
+
+    item_ids boleh int tunggal (kompatibilitas lama) atau iterable int.
+    f1 EventId=0 (BuyCommonItem) dihilangkan (proto3 default).
+    """
+    if isinstance(item_ids, int):
+        item_ids = [item_ids]
+    item_ids = [int(x) for x in item_ids]
+    if not item_ids:
+        raise ValueError("item_ids kosong")
     out = bytearray()
-    packed = _varint_bytes(item_id)
+    packed = b"".join(_varint_bytes(x) for x in item_ids)
     out.append((2 << 3) | 2)
     out += _varint_bytes(len(packed))
     out += packed
@@ -146,9 +154,107 @@ def build_buy_payload(item_id, store_id):
     return bytes(out)
 
 
-async def buy_once(session, email, password, device_id, item_id, store_id):
-    hasil = {"email": email, "bot_user_id": BOT_USER_ID,
-             "item_id": item_id, "store_id": store_id,
+def _read_varint(buf, i):
+    v = 0
+    shift = 0
+    while i < len(buf):
+        b = buf[i]
+        i += 1
+        v |= (b & 0x7F) << shift
+        shift += 7
+        if not (b & 0x80):
+            return v, i
+    raise ValueError("varint terpotong")
+
+
+def _fields(buf):
+    """Yield (field_no, wire_type, value) untuk protobuf sederhana."""
+    i = 0
+    while i < len(buf):
+        tag, i = _read_varint(buf, i)
+        field = tag >> 3
+        wt = tag & 7
+        if wt == 0:
+            v, i = _read_varint(buf, i)
+            yield field, wt, v
+        elif wt == 2:
+            ln, i = _read_varint(buf, i)
+            if i + ln > len(buf):
+                raise ValueError("length-delimited terpotong")
+            yield field, wt, buf[i:i + ln]
+            i += ln
+        elif wt == 5:
+            yield field, wt, buf[i:i + 4]
+            i += 4
+        elif wt == 1:
+            yield field, wt, buf[i:i + 8]
+            i += 8
+        else:
+            raise ValueError(f"wire type tak dikenal: {wt}")
+
+
+def _s64(v):
+    return v - (1 << 64) if isinstance(v, int) and v >= 1 << 63 else v
+
+
+def parse_money(buf):
+    money = {"coins": 0, "gems": 0, "tickets": 0, "event_currencies": []}
+    if not buf:
+        return money
+    for field, wt, v in _fields(buf):
+        if wt == 0 and field in (1, 2, 3):
+            money[["coins", "gems", "tickets"][field - 1]] = _s64(v)
+        elif wt == 2 and field == 4:
+            # EventCurrency: f1 nama, f2 jumlah (bentuk Money yang dikenal).
+            entry = {}
+            for f2, wt2, v2 in _fields(v):
+                if f2 == 1 and wt2 == 2:
+                    entry["name"] = v2.decode("utf-8", "replace")
+                elif f2 == 2 and wt2 == 0:
+                    entry["amount"] = _s64(v2)
+            money["event_currencies"].append(entry)
+    return money
+
+
+def parse_buy_response(buf):
+    """Parse GamePurchaseResponse secara terstruktur."""
+    out = {
+        "successful": False,
+        "error_message": None,
+        "error_response_code": None,
+        "wallet": None,
+        "spent": None,
+        "items": [],
+        "received_money": None,
+    }
+    for field, wt, v in _fields(buf):
+        if field == 1 and wt == 0:
+            out["successful"] = bool(v)
+        elif field == 2 and wt == 2:
+            out["error_message"] = v.decode("utf-8", "replace")
+        elif field == 3 and wt == 0:
+            out["error_response_code"] = v
+        elif field == 4 and wt == 2:
+            out["wallet"] = parse_money(v)
+        elif field == 5 and wt == 2:
+            out["spent"] = parse_money(v)
+        elif field == 6 and wt == 2:
+            i = 0
+            while i < len(v):
+                item, i = _read_varint(v, i)
+                out["items"].append(item)
+        elif field == 6 and wt == 0:
+            out["items"].append(v)
+        elif field == 8 and wt == 2:
+            out["received_money"] = parse_money(v)
+    return out
+
+
+async def buy_once(session, email, password, device_id, item_ids, store_id):
+    if isinstance(item_ids, int):
+        item_ids = [item_ids]
+    hasil = {"item_ids": [int(x) for x in item_ids],
+             "store_id": store_id,
              "login_ok": False, "deviceid_sent": False,
              "buy_sent": False, "result": None, "result_hex": None,
              "error": None}
@@ -202,8 +308,8 @@ async def buy_once(session, email, password, device_id, item_id, store_id):
         except Exception as exc:
             print(f"[!] kirim SendDeviceId gagal: {exc}")
 
-        payload = build_buy_payload(item_id, store_id)
-        print(f"[*] BUY item {item_id} store {store_id!r}: "
+        payload = build_buy_payload(item_ids, store_id)
+        print(f"[*] BUY items {item_ids} store {store_id!r}: "
               f"kirim 'buy' ({len(payload)} B): {payload.hex()}")
         try:
             sock.sendall(L.build_room_event_varint(EVENT, payload))
@@ -234,7 +340,8 @@ async def buy_once(session, email, password, device_id, item_id, store_id):
             return hasil
         hasil["result_hex"] = data.hex()
         try:
-            hasil["result"] = parse_protobuf(data)
+            hasil["result"] = parse_buy_response(data)
+            hasil["result_generic"] = parse_protobuf(data)
         except Exception as exc:
             hasil["result"] = {"parse_error": str(exc)}
         print(f"[+] respons 'd' ({len(data)} B): {data.hex()}")
@@ -254,14 +361,21 @@ async def main():
     ap.add_argument("--device-id", default=os.getenv("DB_DEVICE_ID", ""))
     ap.add_argument("--item-id", type=int, default=int(
         os.getenv("DB_ITEM_ID", str(DEFAULT_ITEM_ID)) or DEFAULT_ITEM_ID))
+    ap.add_argument("--item-ids", default=os.getenv("DB_ITEM_IDS", ""),
+                    help="daftar ID dipisah koma; menang atas --item-id")
     ap.add_argument("--store-id", default=os.getenv(
         "DB_STORE_ID", DEFAULT_STORE_ID))
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    payload = build_buy_payload(args.item_id, args.store_id)
+    if args.item_ids.strip():
+        item_ids = [int(x.strip()) for x in args.item_ids.split(",")
+                    if x.strip()]
+    else:
+        item_ids = [args.item_id]
+    payload = build_buy_payload(item_ids, args.store_id)
     print("========== RENCANA BELI (BUY DIAG) ==========")
-    print(f"Item: {args.item_id}  Store: {args.store_id!r}")
+    print(f"Items: {item_ids}  Store: {args.store_id!r}")
     print(f"Payload BUY ({len(payload)} B): {payload.hex()}")
     print("=============================================")
     if args.dry_run:
@@ -276,12 +390,11 @@ async def main():
         try:
             hasil = await buy_once(
                 session, args.email, args.password, args.device_id,
-                args.item_id, args.store_id)
+                item_ids, args.store_id)
         except Exception as exc:
             import traceback
             traceback.print_exc()
-            hasil = {"email": args.email, "bot_user_id": BOT_USER_ID,
-                     "item_id": args.item_id, "store_id": args.store_id,
+            hasil = {"item_ids": item_ids, "store_id": args.store_id,
                      "login_ok": False, "deviceid_sent": False,
                      "buy_sent": False, "result": None,
                      "result_hex": None,
