@@ -1,0 +1,42 @@
+name: DIAG Register Named (1 akun, versi bisa diatur)
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_email:
+        description: "Email akun"
+        required: true
+      test_password:
+        description: "Password akun"
+        required: true
+      game_version:
+        description: "Versi game (kosong = panel/bawaan)"
+        required: false
+        default: ""
+      protocol_version:
+        description: "Versi protokol (kosong = panel/bawaan)"
+        required: false
+        default: ""
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install curl_cffi urllib3
+      - name: Register 1 bot bernama random
+        env:
+          JUMLAH: "1"
+          WORKERS: "1"
+          NAME_MODE: "suggestion"
+          RUNNER_INDEX: "1"
+          RUNNER_TOTAL: "1"
+          TEST_EMAIL: ${{ inputs.test_email }}
+          TEST_PASSWORD: ${{ inputs.test_password }}
+          GAME_VERSION: ${{ inputs.game_version }}
+          PROTOCOL_VERSION: ${{ inputs.protocol_version }}
+        run: python -u register_diag.py
