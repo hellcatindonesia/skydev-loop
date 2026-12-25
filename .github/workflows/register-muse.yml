@@ -1,0 +1,33 @@
+name: Register Bot Muse (1 akun)
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_email:
+        description: "Email akun"
+        required: true
+      test_password:
+        description: "Password akun"
+        required: true
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install curl_cffi urllib3
+      - name: Register 1 bot bernama Muse
+        env:
+          JUMLAH: "1"
+          WORKERS: "1"
+          NAME_MODE: "list"
+          CUSTOM_NAMES_FILE: custom_names_muse.txt
+          RUNNER_INDEX: "1"
+          RUNNER_TOTAL: "1"
+          TEST_EMAIL: ${{ inputs.test_email }}
+          TEST_PASSWORD: ${{ inputs.test_password }}
+        run: python -u register_muse.py
