@@ -1,0 +1,46 @@
+name: DIAG Followers — baca daftar followers target (read-only)
+
+# Probe READ-ONLY (2026-12-25, Bartes): GET daftar followers akun
+# target dari gsn-follow untuk membedakan bug UI vs bug data server.
+# Tidak ada follow/unfollow. Jangan echo password di log.
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: "Email bot probe"
+        required: true
+      password:
+        description: "Password bot probe"
+        required: true
+      device_id:
+        description: "Device ID bot (kosong = default probe)"
+        required: false
+        default: ""
+      target_name:
+        description: "Nama#Kode target"
+        required: false
+        default: "Mayamooツ#63435"
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          pip install -q aiohttp curl-cffi urllib3
+      - name: Run followers probe
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          DB_EMAIL: ${{ inputs.email }}
+          DB_PASSWORD: ${{ inputs.password }}
+          DB_DEVICE_ID: ${{ inputs.device_id }}
+          TARGET_NAME: ${{ inputs.target_name }}
+        run: |
+          python -u followers_diag.py
