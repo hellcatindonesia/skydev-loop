@@ -61,11 +61,18 @@ from curl_cffi.requests import AsyncSession
 
 ACCOUNT_URL = "https://account.faster.aftvrsys.com"
 LOBBY_URL = "https://pkxd-lobby.aftvrsys.com"
-VERSION = "1.93.4"
-GAME_PROTOCOL = "1.93.0"
+VERSION = "1.95.4"
+GAME_PROTOCOL = "1.95.0"
 
 APP_KEY = os.getenv("FSTR_APP_KEY", "")
 APP_SECRET = os.getenv("FSTR_APP_SECRET", "")
+if not APP_KEY or not APP_SECRET:
+    try:
+        import lookup_uuid as _L
+        APP_KEY = APP_KEY or _L.APP_KEY
+        APP_SECRET = APP_SECRET or _L.APP_SECRET
+    except Exception:
+        pass
 
 if not APP_KEY or not APP_SECRET:
     print("[!] FSTR_APP_KEY / FSTR_APP_SECRET belum diisi di env. "
