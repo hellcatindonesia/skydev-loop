@@ -1,0 +1,28 @@
+name: DIAG Quest Probe (read-only)
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        required: true
+      password:
+        required: true
+      device_id:
+        required: false
+        default: ""
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install curl_cffi urllib3
+      - run: python -u quest_probe.py
+        env:
+          TEST_EMAIL: ${{ inputs.email }}
+          TEST_PASSWORD: ${{ inputs.password }}
+          DEVICE_ID: ${{ inputs.device_id }}
+          FSTR_APP_KEY: ${{ secrets.FSTR_APP_KEY }}
+          FSTR_APP_SECRET: ${{ secrets.FSTR_APP_SECRET }}
