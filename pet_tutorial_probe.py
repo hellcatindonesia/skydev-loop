@@ -79,7 +79,7 @@ async def main():
     R.VERSION, R.GAME_PROTOCOL = "1.95.4", "1.95.0"
     print(f"[*] versi game={L.VERSION} protokol={L.GAME_PROTOCOL}")
 
-    if os.getenv("MODE") == "lanjut":
+    if os.getenv("MODE") in ("lanjut", "hatch"):
         device_id = os.getenv("DEVICE_ID","")
         jwt, alloc = await R.email_login_jwt(email, password, device_id)
         if not jwt:
@@ -150,14 +150,18 @@ async def sesi(jwt, alloc, device_id, pet_id_preset='', name_out=''):
         print("CAPTURE_JSON:" + json.dumps(CAP))
         return 0
 
-    # 3) incubate eid9 (f2 petId)
-    kirim(sock, "incubate-eid9", "pet", pb_int(1, 9) + pb_str(2, pet_id))
-    drain(fr, "incubate-resp27", 5)
-
-    # 4) accelerate eid8 (f2 petId, f3 type=0)
-    kirim(sock, "accelerate-eid8", "pet",
-          pb_int(1, 8) + pb_str(2, pet_id) + pb_int(3, 0))
-    drain(fr, "accelerate-resp15+sesudah", 8)
+    if os.getenv("MODE") == "hatch":
+        # telur sudah incubate dari run sebelumnya, progress=1
+        kirim(sock, "openpod-eid7", "pet", pb_int(1, 7) + pb_str(2, pet_id))
+        drain(fr, "openpod-resp14+sesudah", 10)
+    else:
+        # 3) incubate eid9 (f2 petId)
+        kirim(sock, "incubate-eid9", "pet", pb_int(1, 9) + pb_str(2, pet_id))
+        drain(fr, "incubate-resp27", 5)
+        # 4) accelerate eid8 (f2 petId, f3 type=0)
+        kirim(sock, "accelerate-eid8", "pet",
+              pb_int(1, 8) + pb_str(2, pet_id) + pb_int(3, 0))
+        drain(fr, "accelerate-resp15+sesudah", 8)
 
     # 5) activate eid4
     kirim(sock, "activate-eid4", "pet", pb_int(1, 4) + pb_str(2, pet_id))
