@@ -8,6 +8,18 @@ on:
       password:
         description: "Password akun probe baru"
         required: true
+      mode:
+        description: "kosong=akun baru, lanjut=login akun probe yg sama"
+        required: false
+        default: ""
+      pet_id:
+        description: "petId telur (mode lanjut)"
+        required: false
+        default: ""
+      device_id:
+        description: "device id (mode lanjut)"
+        required: false
+        default: ""
 jobs:
   diag:
     runs-on: ubuntu-latest
@@ -22,5 +34,8 @@ jobs:
         env:
           TEST_EMAIL: ${{ inputs.email }}
           TEST_PASSWORD: ${{ inputs.password }}
+          MODE: ${{ inputs.mode }}
+          PET_ID: ${{ inputs.pet_id }}
+          DEVICE_ID: ${{ inputs.device_id }}
           FSTR_APP_KEY: ${{ secrets.FSTR_APP_KEY }}
           FSTR_APP_SECRET: ${{ secrets.FSTR_APP_SECRET }}
