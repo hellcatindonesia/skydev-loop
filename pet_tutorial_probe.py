@@ -79,11 +79,18 @@ async def main():
     R.VERSION, R.GAME_PROTOCOL = "1.95.4", "1.95.0"
     print(f"[*] versi game={L.VERSION} protokol={L.GAME_PROTOCOL}")
 
+    if os.getenv("MODE") == "lanjut":
+        device_id = os.getenv("DEVICE_ID","")
+        jwt, alloc = await R.email_login_jwt(email, password, device_id)
+        if not jwt:
+            print("[!] email login gagal"); return 1
+        return await sesi(jwt, alloc, device_id, os.getenv("PET_ID",""))
     reg = await R.http_register()
     if not reg:
         print("[!] registrasi tamu gagal"); return 1
     _e, _p, device_id, guest_jwt, alloc = reg
     print(f"[*] tamu terdaftar device={device_id}")
+    print(f"DEVICE_ID={device_id}")
 
     name_out, err = R.tcp_nickname(guest_jwt, alloc, device_id)
     print(f"[*] nickname: {name_out!r} err={err!r}")
@@ -95,6 +102,9 @@ async def main():
     jwt, alloc = await R.email_login_jwt(email, password, device_id)
     if not jwt:
         print("[!] email login gagal"); return 1
+    return await sesi(jwt, alloc, device_id, "", name_out)
+
+async def sesi(jwt, alloc, device_id, pet_id_preset='', name_out=''):
     host, port = L.find_host_port(alloc)
     print(f"[*] alokasi {host}:{port}")
     sock, pid = L.tcp_connect(host, port)
@@ -116,20 +126,24 @@ async def main():
         kirim(sock, f"pet-eid{eid}-pra", "pet", pb_int(1, eid))
         drain(fr, f"pet-eid{eid}-pra-resp", 3)
 
-    # 2) buy pet-pod-starter (gratis tutorial)
-    payload = build_buyoffer_payload("pet-pod-starter", 1, "pet-shop-v1",
-                                     "regular-pet-pods")
-    kirim(sock, "buy-pet-pod-starter", "buy", payload)
-    drain(fr, "buy-resp", 6)
+    # 2) buy pet-pod-starter (gratis tutorial), kecuali mode lanjut
+    if not pet_id_preset:
+        payload = build_buyoffer_payload("pet-pod-starter", 1, "pet-shop-v1",
+                                         "regular-pet-pods")
+        kirim(sock, "buy-pet-pod-starter", "buy", payload)
+        drain(fr, "buy-resp", 6)
 
     # cari petId dari tangkapan (UUID di frame d/pet)
     import re
-    pet_id = None
+    pet_id = pet_id_preset or None
     for rec in CAP:
-        m = re.findall(rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-                       bytes.fromhex(rec["hex"]))
-        for u in m:
-            pet_id = u.decode()
+        if rec["event"] != "d":
+            continue
+        for fno, wt, v in G._raw_fields(bytes.fromhex(rec["data_hex"])):
+            if fno == 11 and wt == 2:
+                for f2, wt2, v2 in G._raw_fields(v):
+                    if f2 == 3 and wt2 == 2:
+                        pet_id = v2.decode()
     print(f"[*] petId kandidat terakhir: {pet_id}")
     if not pet_id:
         print("[!] tidak ada petId dari buy — berhenti di sini")
