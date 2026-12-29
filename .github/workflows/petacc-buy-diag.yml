@@ -1,0 +1,64 @@
+name: DIAG Buy Pet Accessory — beli 1 aksesoris pet via RoomEvent "buy" (1 bot probe)
+
+# Probe BELI aksesoris pet (2026-12-29): bot probe membeli TEPAT 1x
+# item 2199 (1000 koin, pohon pets-inventory-0_2_92) di server asli
+# untuk bukti frame checkout persis (respons "d" field demi field +
+# frame pendamping p/wa/ap/tbulv selama 10 dtk sesudah kirim).
+# Bila var p saat login membuktikan 2199 sudah dimiliki, script memilih
+# item koin-1000 lain dari pohon yang sama yang belum dimiliki; bila
+# saldo koin < 1000, tidak beli. Buy dikirim TEPAT 1x per run.
+# Jangan echo password di log (jangan set -x, jangan echo input).
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: "Email bot probe"
+        required: true
+      password:
+        description: "Password bot probe"
+        required: true
+      device_id:
+        description: "Device ID bot (kosong = default probe)"
+        required: false
+        default: ""
+      item_id:
+        description: "ID item utama yang dibeli"
+        required: false
+        default: "2199"
+      store_id:
+        description: "Store ID pohon aksesoris pet"
+        required: false
+        default: "pets-inventory-0_2_92"
+      dry_run:
+        description: "true = hanya validasi + cetak payload, tanpa login"
+        required: false
+        default: "false"
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          pip install -q aiohttp curl-cffi urllib3
+      - name: Run pet accessory buy probe
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          PETACC_EMAIL: ${{ inputs.email }}
+          PETACC_PASSWORD: ${{ inputs.password }}
+          PETACC_DEVICE_ID: ${{ inputs.device_id }}
+          PETACC_ITEM_ID: ${{ inputs.item_id }}
+          PETACC_STORE_ID: ${{ inputs.store_id }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python -u petacc_buy_diag.py --dry-run
+          else
+            python -u petacc_buy_diag.py
+          fi
