@@ -380,7 +380,7 @@ async def probe_once(session, email, password, device_id,
     except Exception as exc:
         print(f"[!] kirim SendDeviceId gagal: {exc}")
 
-    wanted = ["ugc-builder", "store_tree", "pet_store"]
+    wanted = ["ugc-builder", "store_tree", "pet_store"] + list(tree_ids)
     variants = build_variants(tree_ids)
     for label, ev_name, payload in variants:
         rec = {"label": label, "event": ev_name,
