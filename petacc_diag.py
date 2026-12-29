@@ -303,6 +303,7 @@ async def probe_once(session, email, password, device_id,
                 print(f"    [!!] HIT ev={name!r}: "
                       f"{json.dumps(parsed, ensure_ascii=False)[:600]}")
             elif name in ("L", "L2", "PST", "store_tree", "pet_store_tree"):
+                print(f"    [RAW] ev={name!r} len={len(data)} hex={data.hex()}")
                 print(f"    [?] frame bernama ev={name!r} (bukan respons "
                       f"pohon): {preview(data, 120)}")
         hasil["variants"].append(rec)
