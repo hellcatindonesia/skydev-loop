@@ -233,17 +233,9 @@ def req_check(ids):
 def build_variants(tree_ids):
     variants = []
     for tid in tree_ids:
-        variants.append((f"GET L {tid}", "L", req_get(tid)))
-        variants.append((f"GET store_tree {tid}", "store_tree",
-                         req_get(tid)))
-    variants.append((f"CHECK L2 {len(tree_ids)} ids", "L2",
-                     req_check(tree_ids)))
-    variants.append((f"CHECK L {len(tree_ids)} ids", "L",
-                     req_check(tree_ids)))
-    variants.append((f"CHECK store_tree {len(tree_ids)} ids", "store_tree",
-                     req_check(tree_ids)))
-    variants.append(("PET pet_store_tree", "pet_store_tree", b"\x08\x00"))
-    variants.append(("PET PST", "PST", b"\x08\x00"))
+        for i in range(3):
+            variants.append((f"GET L {tid} #{i}", "L", req_get(tid)))
+            variants.append((f"GET store_tree {tid} #{i}", "store_tree", req_get(tid)))
     return variants
 
 
