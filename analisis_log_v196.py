@@ -14,6 +14,12 @@ def san(x):
     x=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}:\d+\b","<ip:port>",x)
     x=re.sub(r"eyJ[\w.-]+","<jwt>",x)
     return x[:600]
-hits=[san(x) for x in lines if pat.search(x)]
-for x in hits[-220:]: print(x)
+hits=[]
+for i,x in enumerate(lines):
+    if pat.search(x):
+        hits.append(san(x))
+        for y in lines[i+1:i+4]:
+            if y.startswith("====="): break
+            hits.append("  "+san(y))
+for x in hits[-330:]: print(x)
 print("hits",len(hits))
