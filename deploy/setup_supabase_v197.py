@@ -42,6 +42,14 @@ def svc(method,path,body=None,ctype="application/json",extra=None,raw=False):
         if st not in (401,403): return st,j
     return st,j
 
+# 0) token ini milik akun/project mana (hanya ref+nama, tanpa secret)
+st,j=call("GET","https://api.supabase.com/v1/projects",None,
+          {"Authorization":"Bearer "+MGMT})
+print("mgmt projects:",st,[(p.get("id"),p.get("name"),p.get("status")) for p in j] if isinstance(j,list) else json.dumps(j)[:200])
+st,j=call("GET","https://api.supabase.com/v1/projects/"+REF,None,
+          {"Authorization":"Bearer "+MGMT})
+print("mgmt project ref:",st,(j.get("id"),j.get("name"),j.get("status")) if isinstance(j,dict) else j)
+
 # 1) tabel akun + metadata foto via Management API SQL
 sql="""
 create table if not exists public.pkxd_accounts (
@@ -71,7 +79,8 @@ create trigger pkxd_accounts_touch before update on public.pkxd_accounts
 st,j=call("POST","https://api.supabase.com/v1/projects/%s/database/query"%REF,
           {"query":sql},{"Authorization":"Bearer "+MGMT,"Content-Type":"application/json"})
 print("sql tabel:",st,json.dumps(j)[:300])
-assert st in (200,201), "SQL gagal"
+SQL_OK=st in (200,201)
+print("sql ok:",SQL_OK)
 
 # 2) bucket foto publik
 st,j=svc("POST","/storage/v1/bucket",
@@ -113,4 +122,5 @@ st,j=svc("GET","/rest/v1/pkxd_accounts?select=user_id",extra={"Prefer":"count=ex
 print("tabel pkxd_accounts rows:",len(j) if isinstance(j,list) else j)
 st,j=call("GET",VPS+"/health")
 print("health VPS:",st,json.dumps(j))
-print("SETUP SUPABASE v197 LULUS ref=%s bucket=%s"%(REF,BUCKET))
+print("SETUP SUPABASE v197 ref=%s bucket=%s sql_ok=%s"%(REF,BUCKET,SQL_OK))
+assert SQL_OK, "tabel belum dibuat: token mgmt tidak punya privileges SQL"
