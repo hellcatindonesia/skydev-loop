@@ -1,0 +1,36 @@
+name: diag-gambar-v192
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ringkas log gambar katalog resource
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          base=os.environ['PKXD_VPS_URL'].rstrip('/'); key=os.environ['PKXD_DEPLOY_KEY']
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(key.encode(),(ts+'.'+nonce+'.').encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(base+'/admin/api/log?lines=5000',headers={'X-PKXD-Admin':'1','X-Deploy-Timestamp':ts,'X-Deploy-Nonce':nonce,'X-Deploy-Signature':sig})
+          lines=json.loads(urllib.request.urlopen(req,timeout=60).read())['lines']
+          print('total_lines',len(lines),'chars',sum(len(x)+1 for x in lines))
+          keys=('gambar-v190','katalog-v191','katalog-v187','diag188-http','diag188-musthave','prewarm','ANOMALI','resource','cache')
+          sel=[x for x in lines if any(k in x for k in keys)]
+          print('selected',len(sel))
+          print('kinds',collections.Counter((re.search(r'\] ([^ ]+)',x).group(1) if re.search(r'\] ([^ ]+)',x) else '?') for x in sel))
+          for x in sel[-220:]:
+              x=re.sub(r'(authorization=)len=\d+',r'\1len=X',x)
+              x=re.sub(r'akun=[0-9a-f]+','akun=X',x)
+              print(x[:500])
+          PY
