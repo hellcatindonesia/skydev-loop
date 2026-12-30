@@ -27,13 +27,15 @@ jobs:
           lines=j.get("lines") or []
           print("total_lines",len(lines))
           pat=re.compile(r"state_before|quest-collect|quests-collect|quest-trigger|ecs-v176|progression-v106|house-v165|quest-retrieve|onboarding-step|onboarding-complete",re.I)
-          out=[]
+          out=[]; keep=0
           for ln in lines:
-              if not pat.search(ln): continue
+              if pat.search(ln): keep=4
+              elif keep>0: keep-=1
+              else: continue
               ln=re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27,}","<uuid>",ln)
               ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
               ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
               ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
-              out.append(ln[ln.find("questProgress"):ln.find("questProgress")+400] if "state_before" in ln else ln[:300])
+              out.append(ln[:500])
           for ln in out[-80:]: print(ln)
           PY
