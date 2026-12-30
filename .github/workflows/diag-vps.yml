@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Log terfilter katalog auth login (redacted)
+      - name: Log sesi 1209 penuh terfilter redacted
         env:
           PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
           PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
@@ -26,17 +26,25 @@ jobs:
           j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
           lines=j.get("lines") or []
           print("total_lines",len(lines))
-          pat=re.compile(r"katalog-v18[12]|product-store|compatibility_version|auth|identities|sessions|allocation|tcp-|multiplex|multi-sesi|nama-v|login|ANOMALI|UNHANDLED|MustHave|error|exception|traceback|RINGKASAN|reason=tcp",re.I)
-          out=[]; keep=0
-          for ln in lines:
-              if pat.search(ln): keep=3
-              elif keep>0: keep-=1
-              else: continue
+          def red(ln):
               ln=re.sub(r"([0-9a-f]{8})-[0-9a-f-]{27,}",r"\1-<uuid>",ln)
               ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
               ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
               ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
               ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
-              out.append(ln[:600])
-          for ln in out[-900:]: print(ln)
+              return ln[:700]
+          # blok mulai 12:09:00 waktu server (=17:09 WIB)
+          start=None
+          for i,ln in enumerate(lines):
+              if "2026-12-30 12:09:" in ln and ln.startswith("====="):
+                  start=i; break
+          print("start_idx",start)
+          if start is not None:
+              out=[]
+              for ln in lines[start:]:
+                  if ln.startswith(("from:","headers:","Host:","raw-path:")): continue
+                  if ln.startswith("body:"): continue
+                  out.append(red(ln))
+              for ln in out[:1600]: print(ln)
+              print("printed",min(len(out),1600),"of",len(out))
           PY
