@@ -1,0 +1,49 @@
+name: deploy-patch-v185
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha256:
+        description: "sha256 main.py v185"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pkxd-vps-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dekripsi base + patch v178+v179+v180+v181+v182+v183+v184+v185 + verifikasi
+        env:
+          PKXD_SOURCE_KEY: ${{ secrets.PKXD_SOURCE_KEY }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/main.py.enc -out main.py -pass env:PKXD_SOURCE_KEY
+          python3 deploy/patch_v178.py main.py
+          python3 deploy/patch_v179.py main.py
+          python3 deploy/patch_v180.py main.py deploy/iap_blob.txt
+          python3 deploy/patch_v181.py main.py
+          python3 deploy/patch_v182.py main.py
+          python3 deploy/patch_v183.py main.py
+          python3 deploy/patch_v184.py main.py
+          python3 deploy/patch_v185.py main.py
+          echo "$EXPECTED_SHA256  main.py" | sha256sum -c -
+          python3 -m py_compile main.py deploy_ke_vps.py
+      - name: Deploy bertanda tangan
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: python3 deploy_ke_vps.py deploy main.py
+      - name: Health sesudah deploy
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          sleep 5
+          python3 deploy_ke_vps.py health
