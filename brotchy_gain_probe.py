@@ -14,8 +14,8 @@ def dec(data, depth=0):
         if wt==0:
             sv=v-(1<<64) if v>=(1<<63) else v
             out.append([fno,sv])
-        elif wt==5: out.append([fno,struct.unpack("<f",v)[0]])
-        elif wt==1: out.append([fno,struct.unpack("<d",v)[0]])
+        elif wt==5: out.append([fno,v if isinstance(v,float) else struct.unpack("<f",v)[0]])
+        elif wt==1: out.append([fno,v if isinstance(v,float) else struct.unpack("<d",v)[0]])
         elif wt==2:
             item=[fno,"bytes",len(v)]
             try:
