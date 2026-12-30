@@ -1,0 +1,81 @@
+name: analisis-log-v202-house
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis log house v201 tersanitasi
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"),"logMode",j.get("logMode"))
+          def red(ln):
+              ln=re.sub(r"([0-9a-fA-F]{8})-[0-9a-fA-F-]{27,}",r"\1-<uuid>",ln)
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature|deploykey|secret)[=: ]+\S+",r"\1=<redacted>",ln)
+              ln=re.sub(r"eyJ[\w.-]+","<jwt>",ln)
+              ln=re.sub(r"\b[0-9a-fA-F]{64,}\b",lambda m:m.group(0)[:32]+"<hex-potong>",ln)
+              return ln
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m:
+                  cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip():
+                  cur[3].append(ln)
+          print("blocks",len(blocks))
+          if blocks:
+              print("rentang_blok",blocks[0][0],"#%d"%blocks[0][1],blocks[0][2],"->",blocks[-1][0],"#%d"%blocks[-1][1],blocks[-1][2])
+          print("hitung_kind",collections.Counter(k for _,_,k,_ in blocks).most_common(50))
+          def show(title,sel,cap=900):
+              print("\n===",title,"n=",len(sel),"===")
+              for t,n,k,body in sel:
+                  print(t,"#%d"%n,k,red(" | ".join(body))[:cap])
+          def pick(pat,src=None):
+              r=re.compile(pat,re.I)
+              return [b for b in (src if src is not None else blocks) if r.search(b[2]) or r.search(" | ".join(b[3]))]
+          # Jendela percobaan terakhir ~22:20-22:25 WIB = 15:20-15:25 UTC; lebarkan 15:10-15:35
+          def inwin(b,lo="15:10",hi="15:35"):
+              # t format diasumsikan 'YYYY-MM-DD HH:MM:SS' atau sejenis; ambil HH:MM
+              m=re.search(r"(\d{2}:\d{2})",b[0])
+              return bool(m) and lo<=m.group(1)<=hi
+          win=[b for b in blocks if inwin(b)]
+          print("blok_jendela_1510_1535UTC",len(win))
+          show("HOUSE-V201 semua",pick(r"house-v201"))
+          show("VISIT semua",pick(r"\bvisit\b|visit-|house.*visit"))
+          show("HOUSE-MECH eid semua",pick(r"house-mech"))
+          show("GETALL / get rumah semua",pick(r"getall|rumah dikembalikan|house.*get\b|get.*house"))
+          show("JENDELA 15:10-15:35 UTC SEMUA KIND kronologis",win,cap=1100)
+          show("DIAG188-TCP frame masuk/keluar jendela",[b for b in win if re.search(r"diag188|tcp",b[2]+" "+" ".join(b[3]),re.I)],cap=1100)
+          show("DIAG188 semua (80 terakhir)",pick(r"diag188")[-80:])
+          show("TCP-CLOSE / badframe / disconnect semua",pick(r"tcp-close|tcp-badframe|disconnect|putus|close"))
+          show("ERROR/UNHANDLED/ANOMALI semua (80 terakhir)",pick(r"ANOMALI|UNHANDLED|mechanic-error|mechanic-send-error|handle GAGAL|error|gagal|DITOLAK|exception|traceback")[-80:])
+          show("ALLOCATION destination semua (60 terakhir)",pick(r"allocation|destination|dest=")[-60:])
+          show("MULTI-SESI semua (60 terakhir)",pick(r"multi-sesi")[-60:])
+          show("RINGKASAN-SESI (40 terakhir)",pick(r"RINGKASAN-SESI")[-40:])
+          KIND=re.compile(r"house|visit|allocation|multi-sesi|leave|tcp|diag188|ANOMALI|RINGKASAN|UNHANDLED|mechanic",re.I)
+          BODY=re.compile(r"house|visit|enter|masuk rumah|error|gagal|ditolak|terkunci|unhandled|anomali|destination|dest=|layout|slot",re.I)
+          rel=[b for b in blocks if KIND.search(b[2]) or BODY.search(" | ".join(b[3]))]
+          print("blok_relevan",len(rel))
+          show("RELEVAN kronologis (300 terakhir)",rel[-300:],cap=700)
+          show("BLOK TERAKHIR semua kind (40)",blocks[-40:],cap=700)
+          PY
