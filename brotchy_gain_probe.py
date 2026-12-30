@@ -6,7 +6,7 @@ import asyncio, json, os, struct, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lookup_uuid as L
 import gift_diag as G
-from petgym_diag import build_pet_page_request, _raw_fields, _str_field
+from petgym_diag import build_pet_page_request, _raw_fields, _str_field, extract_pets_from_event
 
 def dec(data, depth=0):
     out=[]
@@ -59,23 +59,13 @@ async def main():
         # list pets
         send("pet",build_pet_page_request())
         pets=[]
-        end=time.time()+8
+        end=time.time()+10
         while time.time()<end and not pets:
             for f in fr.drain(0.5):
                 n,d=G.decode_room_event(f)
-                if n=="pet" and d:
-                    for fno,wt,v in _raw_fields(d):
-                        if fno==3 and wt==2:
-                            for f2,w2,v2 in _raw_fields(bytes(v)):
-                                if f2==4 and w2==2:
-                                    pet={}
-                                    for f3,w3,v3 in _raw_fields(bytes(v2)):
-                                        if w3==2:
-                                            try: pet[f3]=bytes(v3).decode()
-                                            except Exception: pass
-                                        elif w3==0:
-                                            pet[f3]=v3-(1<<64) if v3>=(1<<63) else v3
-                                    pets.append(pet)
+                if n in ("pet","pets") and d:
+                    for gp in extract_pets_from_event(d):
+                        pets.append({3:gp["pet_id"],12:gp["type"],6:gp["stage"],13:None,22:None,21:None})
         for p in pets:
             print("PET id=%s type=%s stage=%s xp=%s level=%s brotchy=%s"%(
                 p.get(3),p.get(12),p.get(6),p.get(13),p.get(22),p.get(21)))
