@@ -1,0 +1,42 @@
+name: deploy-patch-v178
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha256:
+        description: "sha256 main.py v178"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pkxd-vps-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dekripsi base + patch v178 + verifikasi
+        env:
+          PKXD_SOURCE_KEY: ${{ secrets.PKXD_SOURCE_KEY }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/main.py.enc -out main.py -pass env:PKXD_SOURCE_KEY
+          python3 deploy/patch_v178.py main.py
+          echo "$EXPECTED_SHA256  main.py" | sha256sum -c -
+          python3 -m py_compile main.py deploy_ke_vps.py
+      - name: Deploy bertanda tangan
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: python3 deploy_ke_vps.py deploy main.py
+      - name: Health sesudah deploy
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          sleep 5
+          python3 deploy_ke_vps.py health
