@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Log sesi 1209 penuh terfilter redacted
+      - name: Audit log 5000 guest vs email admin 1844 WIB redacted
         env:
           PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
           PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
@@ -25,26 +25,32 @@ jobs:
           req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
           j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
           lines=j.get("lines") or []
-          print("total_lines",len(lines))
+          print("total_lines",len(lines),"server",j.get("server"),"logMode",j.get("logMode"))
           def red(ln):
               ln=re.sub(r"([0-9a-f]{8})-[0-9a-f-]{27,}",r"\1-<uuid>",ln)
               ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
               ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
               ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
+              ln=re.sub(r"full_hex=[0-9a-f]{32,}","full_hex=<redacted>",ln)
               ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
-              return ln[:700]
-          # blok mulai 12:09:00 waktu server (=17:09 WIB)
-          start=None
-          for i,ln in enumerate(lines):
-              if "2026-12-30 12:08:" in ln and ln.startswith("====="):
-                  start=i; break
-          print("start_idx",start)
-          if start is not None:
-              out=[]
-              for ln in lines[start:]:
-                  if ln.startswith(("from:","headers:","Host:","raw-path:")): continue
-                  if ln.startswith("body:"): continue
-                  out.append(red(ln))
-              for ln in out[:1600]: print(ln)
-              print("printed",min(len(out),1600),"of",len(out))
+              return ln[:650]
+          hdr=re.compile(r"^===== \[2026-12-30 (\d\d:\d\d:\d\d\.\d+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m:
+                  cur=[m.group(1),int(m.group(2)),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip() and not ln.startswith(("from:","headers:","Host:","raw-path:","body:")):
+                  cur[4].append(ln)
+          print("blocks",len(blocks))
+          if blocks: print("first_block",blocks[0][:4],"last_block",blocks[-1][:4])
+          print("=== MARKERS whole tail ===")
+          for t,ms,n,k,body in blocks:
+              if k.startswith(("auth-","allocation","tcp-","multi-sesi","RINGKASAN","nama-","leave-","multiplex")) or (k=="feather-event" and body and "opcode=5" in body[0]) or (k=="feather-send" and body and ("login ok" in body[0] or body[0].startswith("Connected"))):
+                  print(t,"#%d"%n,k," | ".join(red(x) for x in body[:2]))
+          print("=== DETAIL from 13:25:00 server ===")
+          for t,ms,n,k,body in blocks:
+              if t>="13:25:00":
+                  print(t,"+%dms"%ms,"#%d"%n,k," | ".join(red(x) for x in body[:3]))
           PY
