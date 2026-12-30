@@ -1,0 +1,19 @@
+name: analisis-log-v188
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis diag188 tersanitasi
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: python3 analisis_log_v188.py
