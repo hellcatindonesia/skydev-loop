@@ -19,6 +19,8 @@ def rep(old,new,wajib=1):
 
 rep("SERVER_VERSION=200","SERVER_VERSION=201")
 s=s.replace("pkxd-server-v200","pkxd-server-v201")
+import re as _re
+s=_re.sub(r"PK XD server v\d+ BESAR","PK XD server v201 BESAR",s,count=1)
 
 # allocation: destination mengalahkan isPrivate
 rep('''        if _act: _room="activity:"+_act
