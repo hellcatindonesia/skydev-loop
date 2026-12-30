@@ -4,7 +4,7 @@ on:
     inputs:
       expected_sha256:
         description: "sha256 main.py v200"
-        default: "ea43d36878b62e6062db8364d63e1c1d77fd996ab0d9ea1ad10c3894fa8a1aef"
+        default: "8dff495998d8ff670f705e69075f9bfbf86068d31e74567ecd47abce886bd36f"
         required: true
 permissions:
   contents: read
@@ -47,6 +47,7 @@ jobs:
           python3 deploy/patch_v196.py main.py
           python3 deploy/patch_v197.py main.py
           python3 deploy/patch_v198.py main.py
+          python3 deploy/patch_v199.py main.py
           python3 deploy/patch_v200.py main.py
           echo "$EXPECTED_SHA256  main.py" | sha256sum -c -
           python3 -m py_compile main.py deploy_ke_vps.py
