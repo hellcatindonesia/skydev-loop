@@ -1,0 +1,68 @@
+name: analisis-log-v200-house-pet
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis log house pet tersanitasi
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"),"logMode",j.get("logMode"))
+          def red(ln):
+              ln=re.sub(r"([0-9a-fA-F]{8})-[0-9a-fA-F-]{27,}",r"\1-<uuid>",ln)
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature|deploykey|secret)[=: ]+\S+",r"\1=<redacted>",ln)
+              ln=re.sub(r"eyJ[\w.-]+","<jwt>",ln)
+              ln=re.sub(r"\b[0-9a-fA-F]{64,}\b",lambda m:m.group(0)[:32]+"<hex-potong>",ln)
+              return ln
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m:
+                  cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip():
+                  cur[3].append(ln)
+          print("blocks",len(blocks))
+          if blocks:
+              print("rentang_blok",blocks[0][0],"#%d"%blocks[0][1],blocks[0][2],"->",blocks[-1][0],"#%d"%blocks[-1][1],blocks[-1][2])
+          print("hitung_kind",collections.Counter(k for _,_,k,_ in blocks).most_common(40))
+          KIND=re.compile(r"house|pet|allocation|multi-sesi|posisi|leave|off-|tcp|diag188|ANOMALI|RINGKASAN|UNHANDLED|mechanic|interaksi|feather",re.I)
+          BODY=re.compile(r"house|house_pet|visit|enter|masuk rumah|pet|error|gagal|ditolak|terkunci|unhandled|anomali|broadcast|relay|terkirim_ke|ke \d+ pemain|frame_terakhir|destination|dest=",re.I)
+          rel=[b for b in blocks if KIND.search(b[2]) or BODY.search(" | ".join(b[3]))]
+          print("blok_relevan",len(rel))
+          def show(title,sel,cap=600):
+              print("\n===",title,"n=",len(sel),"===")
+              for t,n,k,body in sel:
+                  print(t,"#%d"%n,k,red(" | ".join(body))[:cap])
+          def pick(pat,src=None):
+              r=re.compile(pat,re.I)
+              return [b for b in (src if src is not None else blocks) if r.search(b[2]) or r.search(" | ".join(b[3]))]
+          show("HOUSE visit/get/getall/ditolak (semua)",pick(r"visit|house-mech eid=[03]\b|getall|rumah dikembalikan|DITOLAK terkunci"))
+          show("HOUSE_PET (semua)",pick(r"house_pet"))
+          show("BROADCAST penerima: relay s / pet-remote / replay / leave (60 terakhir)",pick(r"terkirim_ke|push pet|replay pet|var s dikosongkan|broadcast|relay_ke|announce|tbulvb")[-60:])
+          show("ERROR/UNHANDLED/ANOMALI/mechanic/tcp-close (60 terakhir)",pick(r"ANOMALI|UNHANDLED|mechanic-error|mechanic-send-error|tcp-close|tcp-badframe|handle GAGAL|error|gagal|DITOLAK")[-60:])
+          show("DIAG188 sesi/musthave + RINGKASAN-SESI (40 terakhir)",pick(r"diag188|RINGKASAN-SESI")[-40:])
+          show("ALLOCATION dest + multi-sesi login/C-pertama (40 terakhir)",pick(r"allocation|multi-sesi")[-40:])
+          show("RELEVAN kronologis (250 terakhir)",rel[-250:],cap=500)
+          show("BLOK TERAKHIR semua kind (30)",blocks[-30:],cap=500)
+          PY
