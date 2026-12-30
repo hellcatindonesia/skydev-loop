@@ -26,7 +26,7 @@ jobs:
           j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
           lines=j.get("lines") or []
           print("total_lines",len(lines))
-          pat=re.compile(r"quest|ecs-v176|progression|level|onboarding|house-v165|ANOMALI|UNHANDLED",re.I)
+          pat=re.compile(r"state_before|quest-collect|quests-collect|quest-trigger|ecs-v176|progression-v106|house-v165|quest-retrieve|onboarding-step|onboarding-complete",re.I)
           out=[]
           for ln in lines:
               if not pat.search(ln): continue
@@ -34,6 +34,6 @@ jobs:
               ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
               ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
               ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
-              out.append(ln[:300])
+              out.append(ln[ln.find("questProgress"):ln.find("questProgress")+400] if "state_before" in ln else ln[:300])
           for ln in out[-80:]: print(ln)
           PY
