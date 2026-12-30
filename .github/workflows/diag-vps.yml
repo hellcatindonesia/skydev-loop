@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Log terfilter quest/level/ecs (redacted)
+      - name: Log terfilter calendar offercap claim (redacted)
         env:
           PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
           PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
@@ -26,7 +26,7 @@ jobs:
           j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
           lines=j.get("lines") or []
           print("total_lines",len(lines))
-          pat=re.compile(r"buy-v165|quest-trigger|quests-collect|quest-collect-frame|ecs-v176|house-v165|progression-v106",re.I)
+          pat=re.compile(r"offercap|claim-v138|progressive-v138|daily-calendar|calendar",re.I)
           out=[]; keep=0
           for ln in lines:
               if pat.search(ln): keep=4
