@@ -12,7 +12,11 @@ import hashlib, hmac, json, os, secrets, sys, time, urllib.error, urllib.request
 URL=(os.environ.get("SUPABASE_URL") or "https://drdnsshxocepdqatqcmz.supabase.co").rstrip("/")
 REF=URL.split("//")[1].split(".")[0]
 MGMT=os.environ.get("SUPABASE_MGMT_TOKEN") or ""
-KEY=os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY") or ""
+KEYS=[("SERVICE_ROLE",os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or ""),
+      ("SERVICE",os.environ.get("SUPABASE_SERVICE_KEY") or "")]
+KEYS=[(n,k) for n,k in KEYS if k]
+KEY=KEYS[0][1] if KEYS else ""
+print("supabase url host:",URL,"kunci tersedia:",[(n,len(k)) for n,k in KEYS])
 DEPLOY=os.environ.get("PKXD_DEPLOY_KEY") or ""
 VPS=(os.environ.get("PKXD_VPS_URL") or "https://skydev.apps.bot-hosting.cloud").rstrip("/")
 BUCKET="youni-photos"
@@ -32,14 +36,25 @@ def call(method,url,body=None,headers=None,raw=False):
         except Exception: j={"raw":b[:300].decode(errors="replace")}
         return e.code,j
 
+_KEY_OK=[None]
 def svc(method,path,body=None,ctype="application/json",extra=None,raw=False):
-    # Kunci lama JWT: apikey+Bearer. Kunci baru sb_secret_: apikey saja.
-    for auth in (True,False):
-        h={"apikey":KEY,"Content-Type":ctype}
-        if auth: h["Authorization"]="Bearer "+KEY
-        if extra: h.update(extra)
-        st,j=call(method,URL+path,body,h,raw=raw)
-        if st not in (401,403): return st,j
+    # Kunci lama JWT: apikey+Bearer. Kunci baru sb_secret_: apikey
+    # saja. Storage membalas HTTP 400 berisi statusCode 403 untuk
+    # signature gagal, jadi isi body ikut menentukan retry.
+    global KEY
+    cands=[(n,k) for n,k in KEYS if _KEY_OK[0] in (None,n)] or KEYS
+    for name,key in cands:
+        for auth in (True,False):
+            h={"apikey":key,"Content-Type":ctype}
+            if auth: h["Authorization"]="Bearer "+key
+            if extra: h.update(extra)
+            st,j=call(method,URL+path,body,h,raw=raw)
+            _bad=st in (401,403) or (isinstance(j,dict) and str(j.get("statusCode")) in ("401","403"))
+            if not _bad:
+                if _KEY_OK[0]!=name:
+                    _KEY_OK[0]=name; KEY=key
+                    print("kunci service yang diterima:",name,"auth_bearer=",auth)
+                return st,j
     return st,j
 
 # 0) token ini milik akun/project mana (hanya ref+nama, tanpa secret)
