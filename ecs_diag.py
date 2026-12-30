@@ -32,6 +32,12 @@ async def main():
     payload=fld(1,1)+fld(2,1)
     print("kirim ecs snapshot",payload.hex())
     sock.sendall(L.build_room_event_varint("ecs",payload))
+    if os.getenv("DB_SPAWN_ITEM"):
+        item=int(os.environ["DB_SPAWN_ITEM"])
+        spawn=fld(1,item)+fld(2,1000)+fld(3,2000)+fld(4,3000)+fld(5,0)+fld(6,0)
+        cmd=fld(2,777)+fld(3,1)+bytes([(4<<3)|2])+varint(len(spawn))+spawn
+        print("kirim ecs spawn item",item,cmd.hex())
+        sock.sendall(L.build_room_event_varint("ecs",cmd))
     end=time.time()+15; seen=[]
     while time.time()<end:
         for f in fr.drain(0.5):
