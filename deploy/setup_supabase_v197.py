@@ -9,14 +9,14 @@ key ke VPS lewat endpoint bertanda tangan deployKey.
 """
 import hashlib, hmac, json, os, secrets, sys, time, urllib.error, urllib.request
 
-URL=(os.environ.get("SUPABASE_URL") or "https://drdnsshxocepdqatqcmz.supabase.co").rstrip("/")
+URL="https://drdnsshxocepdqatqcmz.supabase.co"  # project baru Bartes, abaikan secret URL lama
 REF=URL.split("//")[1].split(".")[0]
 MGMT=os.environ.get("SUPABASE_MGMT_TOKEN") or ""
 KEYS=[("SERVICE_ROLE",os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or ""),
       ("SERVICE",os.environ.get("SUPABASE_SERVICE_KEY") or "")]
 KEYS=[(n,k) for n,k in KEYS if k]
 KEY=KEYS[0][1] if KEYS else ""
-print("supabase url host:",URL,"kunci tersedia:",[(n,len(k)) for n,k in KEYS])
+print("supabase ref:",REF,"kunci tersedia:",[(n,len(k)) for n,k in KEYS])
 DEPLOY=os.environ.get("PKXD_DEPLOY_KEY") or ""
 VPS=(os.environ.get("PKXD_VPS_URL") or "https://skydev.apps.bot-hosting.cloud").rstrip("/")
 BUCKET="youni-photos"
