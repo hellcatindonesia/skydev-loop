@@ -1,0 +1,55 @@
+name: deploy-vps-enc
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [deploy, restart, rollback, log, state, health]
+        default: health
+      expected_sha256:
+        description: "sha256 main.py (wajib deploy)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: pkxd-vps-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dekripsi + verifikasi kandidat
+        if: inputs.mode == 'deploy'
+        env:
+          PKXD_SOURCE_KEY: ${{ secrets.PKXD_SOURCE_KEY }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          test -n "$EXPECTED_SHA256"
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/main.py.enc -out main.py -pass env:PKXD_SOURCE_KEY
+          echo "$EXPECTED_SHA256  main.py" | sha256sum -c -
+          python3 -m py_compile main.py deploy_ke_vps.py
+      - name: Deploy bertanda tangan
+        env:
+          MODE: ${{ inputs.mode }}
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          if [ "$MODE" = "deploy" ]; then
+            python3 deploy_ke_vps.py deploy main.py
+          else
+            python3 deploy_ke_vps.py "$MODE"
+          fi
+      - name: Health sesudah deploy
+        if: inputs.mode == 'deploy'
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          sleep 5
+          python3 deploy_ke_vps.py health
