@@ -5,6 +5,7 @@ on:
       email: {description: "Email bot", required: true}
       password: {description: "Password bot", required: true}
       device_id: {description: "Device ID", required: false, default: ""}
+      spawn_item: {description: "Item spawn (kosong=snapshot saja)", required: false, default: ""}
 jobs:
   diag:
     runs-on: ubuntu-latest
@@ -18,4 +19,5 @@ jobs:
           DB_EMAIL: ${{ inputs.email }}
           DB_PASSWORD: ${{ inputs.password }}
           DB_DEVICE_ID: ${{ inputs.device_id }}
+          DB_SPAWN_ITEM: ${{ inputs.spawn_item }}
         run: python -u ecs_diag.py
