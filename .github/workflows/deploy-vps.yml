@@ -1,0 +1,24 @@
+# Contoh workflow GitHub Actions: salin ke repo sebagai
+# .github/workflows/deploy-vps.yml, taruh main.py +
+# deploy_ke_vps.py di root repo, lalu buat secret repo
+# PKXD_DEPLOY_KEY (Settings > Secrets and variables > Actions).
+# Muse cukup men-trigger workflow_dispatch; kunci tidak pernah
+# terlihat Muse/chat/log.
+name: deploy-vps
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: deploy / restart / rollback / log / state / health
+        required: true
+        default: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Jalankan deploy bertanda tangan
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: python3 deploy_ke_vps.py "${{ inputs.mode }}" main.py
