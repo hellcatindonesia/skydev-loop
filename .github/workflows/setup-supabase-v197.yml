@@ -1,0 +1,26 @@
+name: setup-supabase-v197
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pkxd-vps-deploy
+  cancel-in-progress: false
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup bucket + tabel Supabase, kirim config ke VPS
+        env:
+          SUPABASE_MGMT_TOKEN: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: python3 deploy/setup_supabase_v197.py
