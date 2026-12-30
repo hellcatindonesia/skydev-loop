@@ -38,5 +38,5 @@ jobs:
               ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
               ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
               out.append(ln[:600])
-          for ln in out[-300:]: print(ln)
+          for ln in out[-900:]: print(ln)
           PY
