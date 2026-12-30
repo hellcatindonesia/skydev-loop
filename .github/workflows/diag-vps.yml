@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Log terfilter calendar offercap claim (redacted)
+      - name: Log terfilter katalog auth login (redacted)
         env:
           PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
           PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
@@ -26,16 +26,17 @@ jobs:
           j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
           lines=j.get("lines") or []
           print("total_lines",len(lines))
-          pat=re.compile(r"offercap|claim-v138|progressive-v138|daily-calendar|calendar",re.I)
+          pat=re.compile(r"katalog-v181|product-store|compatibility_version|auth|identities|sessions|allocation|tcp-|multiplex|feather|login|ANOMALI|UNHANDLED|MustHave|error|exception|traceback",re.I)
           out=[]; keep=0
           for ln in lines:
-              if pat.search(ln): keep=4
+              if pat.search(ln): keep=3
               elif keep>0: keep-=1
               else: continue
               ln=re.sub(r"([0-9a-f]{8})-[0-9a-f-]{27,}",r"\1-<uuid>",ln)
               ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
               ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
               ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
-              out.append(ln[:500])
-          for ln in out[-80:]: print(ln)
+              out.append(ln[:600])
+          for ln in out[-160:]: print(ln)
           PY
