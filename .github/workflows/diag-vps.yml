@@ -1,0 +1,39 @@
+name: diag-vps
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log terfilter quest/level/ecs (redacted)
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,time,urllib.request
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines))
+          pat=re.compile(r"quest|ecs-v176|progression|level|onboarding|house-v165|ANOMALI|UNHANDLED",re.I)
+          out=[]
+          for ln in lines:
+              if not pat.search(ln): continue
+              ln=re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27,}","<uuid>",ln)
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
+              ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
+              out.append(ln[:300])
+          for ln in out[-80:]: print(ln)
+          PY
