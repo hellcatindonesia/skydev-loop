@@ -162,5 +162,133 @@ rep('''    if name=="nearby_feed": return name,pb_int(1,0)+pb_str(2,LAST_UID[0])
         log_block("youni-v200","nearby Terdekat uid=%s room=%s authors=%d posts=%d"%(_me[:8],_room,len(_authors),len(_rows)))
         return name,_out''')
 
+# --- furniture default tersisa sesudah ganti rumah (Bartes) ---
+# Akar: select tipe baru tanpa layout menyalin layout aktif
+# (furniture starter) dilabeli ulang; house_data memilih layout
+# terkaya dari SEMUA tipe; placeholder guard melabeli layout lama
+# ke tipe baru. Alur asli: layout per tipe rumah, rumah baru
+# interiornya sendiri (kosong), furniture rumah lama tetap di sana.
+rep('''def house_data(acc=None):
+    acc=acc or {}; h=acc.get("house") or {}
+    _ht=int(h.get("type",0) or 0) or HOUSE_TYPE
+    _cands=[]
+    for _hex in [h.get("rawHex")]+list((h.get("layouts") or {}).values()):
+        try:
+            _raw=bytes.fromhex(str(_hex or ""))
+            if _valid_house_data(_raw): _cands.append(_raw)
+        except Exception: pass
+    if _cands:
+        # v196: rawHex placeholder rooms=1 int=0 (16 byte, log
+        # 20:35) tidak boleh menang atas layout kaya tersimpan;
+        # f1 wajib tipe aktif agar broadcast/spawn/relogin sama.
+        _best=max(_cands,key=_house_richness)
+        _cur=_cands[0]
+        _use=_best if _house_richness(_best)>_house_richness(_cur) else _cur
+        if _house_richness(_use)[0]<=1 and _house_richness(_use)[1]==0:
+            _use=STARTER_HOUSE_DATA
+        return _house_relabel(_use,_ht)
+    return _house_relabel(STARTER_HOUSE_DATA,_ht)''',
+'''def _empty_house_data(ht):
+    # v200 layout awal tipe rumah: walls/rooms/sky template saja,
+    # TANPA furniture starter. Tipe starter 10506 tetap penuh
+    # (tutorial). Rumah baru tidak mewarisi furniture rumah lama.
+    if int(ht)==HOUSE_TYPE: return STARTER_HOUSE_DATA
+    _hf=parse_pb(STARTER_HOUSE_DATA); _out=pb_int(1,int(ht))
+    for _dst in (2,3,6):
+        for _ent in _hf.get(_dst,[]):
+            if isinstance(_ent,int): _out+=pb_int(_dst,_ent)
+            elif isinstance(_ent,(bytes,bytearray)): _out+=pb_msg(_dst,bytes(_ent))
+    return _out
+def _is_copied_starter(raw):
+    # layout hasil salinan template starter persis (abaikan f1/sky)
+    try:
+        _a=parse_pb(raw); _b=parse_pb(STARTER_HOUSE_DATA)
+        return all([bytes(x) if isinstance(x,(bytes,bytearray)) else x for x in _a.get(_d,[])]
+                   ==[bytes(x) if isinstance(x,(bytes,bytearray)) else x for x in _b.get(_d,[])]
+                   for _d in (2,3,4,5))
+    except Exception: return False
+def house_data(acc=None):
+    acc=acc or {}; h=acc.get("house") or {}
+    _ht=int(h.get("type",0) or 0) or HOUSE_TYPE
+    # v200 layout KETAT per tipe aktif: rawHex hanya bila f1=tipe
+    # aktif, layouts hanya kunci tipe aktif. Dulu layout terkaya
+    # semua tipe menang -> furniture default rumah lama muncul
+    # di dalam rumah baru.
+    _cands=[]
+    for _hex in [h.get("rawHex"),(h.get("layouts") or {}).get(str(_ht))]:
+        try:
+            _raw=bytes.fromhex(str(_hex or ""))
+            if _valid_house_data(_raw) and f_int(parse_pb(_raw),1,0)==_ht: _cands.append(_raw)
+        except Exception: pass
+    if _cands:
+        _use=max(_cands,key=_house_richness)
+        if _house_richness(_use)[0]<=1 and _house_richness(_use)[1]==0:
+            return _empty_house_data(_ht)
+        if _ht!=HOUSE_TYPE and _is_copied_starter(_use):
+            # heal salinan starter teracuni v<=199 di tipe baru
+            return _empty_house_data(_ht)
+        return _house_relabel(_use,_ht)
+    return _empty_house_data(_ht)''')
+
+# _save_layout: simpan hanya di kunci f1 layout itu sendiri
+rep('''            if h.get("rawHex"):
+                _lay=dict(h.get("layouts") or {}); _lay[str(int(h.get("type",HOUSE_TYPE) or HOUSE_TYPE))]=h["rawHex"]; h["layouts"]=_lay''',
+'''            if h.get("rawHex"):
+                try: _lt=f_int(parse_pb(bytes.fromhex(str(h["rawHex"]))),1,0)
+                except Exception: _lt=0
+                if _lt>0:
+                    _lay=dict(h.get("layouts") or {}); _lay[str(_lt)]=h["rawHex"]; h["layouts"]=_lay''')
+
+# eid1 update ganti tipe: fallback base = layout tipe baru/kosong,
+# bukan furniture tipe lama
+rep('''            house["type"]=_type; house["slot"]=max(0,f_int(f,3,int(house.get("slot",0) or 0)))
+            _base=parse_pb(house_data(acc))''',
+'''            house["type"]=_type; house["slot"]=max(0,f_int(f,3,int(house.get("slot",0) or 0)))
+            _acc_base=dict(acc); _acc_base["house"]=house
+            _base=parse_pb(house_data(_acc_base))''')
+
+# placeholder sesudah ganti tipe: jangan labeli layout lama
+rep('''                house["type"]=_type
+                house["rawHex"]=_house_relabel(house_data(acc),_type).hex()
+                house=_save_layout(house)''',
+'''                house["type"]=_type
+                _acc_ph=dict(acc); _acc_ph["house"]=house
+                house["rawHex"]=house_data(_acc_ph).hex()
+                house=_save_layout(house)''')
+
+# select tipe baru tanpa layout: interior kosong tipe itu,
+# bukan salinan layout aktif
+rep('''            else:
+                # layout tipe ini belum ada: pakai layout aktif,
+                # ganti f1 saja, dekorasi tidak terhapus.
+                _hf=parse_pb(house_data(acc)); _hd=pb_int(1,_hid)
+                for _dst in (2,3,4,5,6):
+                    for _ent in _hf.get(_dst,[]):
+                        if isinstance(_ent,int): _hd+=pb_int(_dst,_ent)
+                        elif isinstance(_ent,(bytes,bytearray)): _hd+=pb_msg(_dst,bytes(_ent))
+                house["rawHex"]=_hd.hex() if _valid_house_data(_hd) else STARTER_HOUSE_DATA.hex()
+                house=_save_layout(house)''',
+'''            else:
+                # v200 layout tipe ini belum ada: interior kosong
+                # tipe itu sendiri; furniture rumah lama tetap di
+                # layout tipe lamanya, tidak ikut pindah.
+                house["rawHex"]=_empty_house_data(_hid).hex()
+                house=_save_layout(house)''')
+
+# getall: hanya layout yang f1-nya cocok kuncinya, salinan
+# starter di tipe bukan starter dibersihkan jadi kosong
+rep('''            for _t,_hex in sorted((_oh.get("layouts") or {}).items()):
+                try:
+                    _raw=bytes.fromhex(str(_hex))
+                    if _valid_house_data(_raw): _out+=pb_msg(3,_raw); _seen.add(int(_t))
+                except Exception: pass''',
+'''            for _t,_hex in sorted((_oh.get("layouts") or {}).items()):
+                try:
+                    _raw=bytes.fromhex(str(_hex))
+                    if _valid_house_data(_raw) and f_int(parse_pb(_raw),1,0)==int(_t):
+                        if int(_t)!=HOUSE_TYPE and _is_copied_starter(_raw): _raw=_empty_house_data(int(_t))
+                        _out+=pb_msg(3,_raw); _seen.add(int(_t))
+                except Exception: pass''')
+
 open(path,"w",encoding="utf-8").write(s)
 print("patch v200 OK",len(s))
