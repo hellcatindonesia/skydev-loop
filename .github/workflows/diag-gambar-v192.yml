@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Ringkas log gambar katalog resource
+      - name: Agregasi log gambar katalog
         env:
           PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
           PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
@@ -25,12 +25,20 @@ jobs:
           req=urllib.request.Request(base+'/admin/api/log?lines=5000',headers={'X-PKXD-Admin':'1','X-Deploy-Timestamp':ts,'X-Deploy-Nonce':nonce,'X-Deploy-Signature':sig})
           lines=json.loads(urllib.request.urlopen(req,timeout=60).read())['lines']
           print('total_lines',len(lines),'chars',sum(len(x)+1 for x in lines))
-          keys=('gambar-v190','katalog-v191','katalog-v187','diag188-http','diag188-musthave','prewarm','ANOMALI','resource','cache')
-          sel=[x for x in lines if any(k in x for k in keys)]
-          print('selected',len(sel))
-          print('kinds',collections.Counter((re.search(r'\] ([^ ]+)',x).group(1) if re.search(r'\] ([^ ]+)',x) else '?') for x in sel))
-          for x in sel[-220:]:
-              x=re.sub(r'(authorization=)len=\d+',r'\1len=X',x)
-              x=re.sub(r'akun=[0-9a-f]+','akun=X',x)
-              print(x[:500])
+          blocks=[]; cur=None
+          for x in lines:
+              m=re.match(r'===== \[(.*?)\] #(\d+) ([^ ]+) =====',x)
+              if m:
+                  cur={'time':m.group(1),'kind':m.group(3),'body':[]}; blocks.append(cur)
+              elif cur is not None:
+                  cur['body'].append(x)
+          print('blocks',len(blocks),'kinds',collections.Counter(b['kind'] for b in blocks).most_common(20))
+          for kind in ('gambar-v190','katalog-v187','katalog-v191','diag188-http'):
+              bs=[b for b in blocks if b['kind']==kind]
+              print('\n##',kind,len(bs))
+              for b in bs[-80:]:
+                  body=' '.join(b['body'])
+                  body=re.sub(r'akun=[0-9a-f]+','akun=X',body)
+                  body=re.sub(r'authorization=len=\d+','authorization=len=X',body)
+                  print(b['time'],body[:420])
           PY
