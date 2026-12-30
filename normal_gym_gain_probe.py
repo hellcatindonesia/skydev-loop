@@ -62,7 +62,7 @@ async def main():
             while time.time()<end:
                 for f in fr.drain(0.5):
                     n,d=G.decode_room_event(f)
-                    if n in ("pet","petGym") and d:
+                    if n in ("pet","petGym","petneed") and d:
                         seen.append((n,d))
                         print(f"[{label}] {n} len={len(d)} hex={d.hex()[:600]}")
                         print(" decode:",json.dumps(dec(d))[:2500]); sys.stdout.flush()
@@ -93,12 +93,16 @@ async def main():
         send("petGym",bytes.fromhex("0801"),"status-sesudah-lama")
         target=None
         for p in pets:
-            if p.get(6)==2 and int(p.get(13,0) or 0)<120:
+            if p.get(12)==335 and p.get(6)==2 and int(p.get(13,0) or 0)==0:
                 target=p; break
         assert target,"tidak ada pet stage2 xp<120"
         pet_id=target[3]
         print("TARGET",pet_id,"type",target.get(12),"stage",target.get(6),"xp",target.get(13,0),"level",target.get(22))
-        for sesi in (1,2,3):
+        for _aid in ("d3dc3e6e-00d0-4a92-a0ac-29c0b36dbb25","67f85282-437f-49d8-9da5-642b8bfad466","fbd4cdcd-7a15-4657-834e-322593d3daaa","acc2aece-e1fc-476f-a372-c189896891a1"):
+            send("petneed",pb_int(1,0)+pb_str(2,pet_id)+pb_str(3,_aid),"need-complete",6)
+        pets=page("page-sesudah-need")
+        print("SESUDAH_NEED",[p for p in pets if p.get(3)==pet_id])
+        for sesi in (1,):
             send("petGym",pb_str(2,pet_id),f"train-sesi{sesi}",8)
             send("petGym",bytes.fromhex("0801"),f"status-sesi{sesi}")
             send("petGym",bytes.fromhex("0802")+pb_int(2,1)+pb_str(3,pet_id),f"accel-gems-sesi{sesi}",8)
