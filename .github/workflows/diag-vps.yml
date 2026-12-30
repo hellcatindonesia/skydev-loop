@@ -26,7 +26,7 @@ jobs:
           j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
           lines=j.get("lines") or []
           print("total_lines",len(lines))
-          pat=re.compile(r"katalog-v181|product-store|compatibility_version|auth|identities|sessions|allocation|tcp-|multiplex|feather|login|ANOMALI|UNHANDLED|MustHave|error|exception|traceback",re.I)
+          pat=re.compile(r"katalog-v181|product-store|compatibility_version|auth|identities|sessions|allocation|tcp-|multiplex|multi-sesi|nama-v|login|ANOMALI|UNHANDLED|MustHave|error|exception|traceback|RINGKASAN|reason=tcp",re.I)
           out=[]; keep=0
           for ln in lines:
               if pat.search(ln): keep=3
@@ -38,5 +38,5 @@ jobs:
               ln=re.sub(r"hex=[0-9a-f]{32,}","hex=<redacted>",ln)
               ln=re.sub(r"\b[0-9a-f]{64,}\b","<hex>",ln)
               out.append(ln[:600])
-          for ln in out[-160:]: print(ln)
+          for ln in out[-300:]: print(ln)
           PY
