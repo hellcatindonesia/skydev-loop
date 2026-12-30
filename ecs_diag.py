@@ -34,7 +34,7 @@ async def main():
     sock.sendall(L.build_room_event_varint("ecs",payload))
     if os.getenv("DB_SPAWN_ITEM"):
         item=int(os.environ["DB_SPAWN_ITEM"])
-        spawn=fld(1,item)+fld(2,1000)+fld(3,2000)+fld(4,3000)+fld(5,0)+fld(6,0)
+        spawn=fld(1,item)+fld(2,1000)+fld(3,2000)+fld(4,3000)+fld(5,0)+fld(6,0)+fld(8,1)+bytes([(9<<3)|2])+varint(len(b"home-store-1_93_0"))+b"home-store-1_93_0"
         cmd=fld(2,777)+fld(3,1)+bytes([(4<<3)|2])+varint(len(spawn))+spawn
         print("kirim ecs spawn item",item,cmd.hex())
         sock.sendall(L.build_room_event_varint("ecs",cmd))
