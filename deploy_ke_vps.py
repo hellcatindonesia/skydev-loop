@@ -59,6 +59,17 @@ def main():
         j = signed("/admin/api/" + mode, b"{}")
         print(json.dumps(j))
         print("health sesudah restart:", json.dumps(tunggu_health(j.get("rollbackKeVersi"))))
+    elif mode == "clear-log":
+        # v186: kosongkan log VPS; respons hanya hitungan byte/baris.
+        j = signed("/admin/api/log/clear", b"{}")
+        print(json.dumps(j))
+    elif mode == "log-meta":
+        # Hitungan saja, isi log tidak dicetak (repo workflow publik).
+        j = signed("/admin/api/log?lines=5000", b"", method="GET")
+        lines = j.get("lines") or []
+        print(json.dumps({"ok": j.get("ok"), "server": j.get("server"),
+                          "logMode": j.get("logMode"), "linesReturned": len(lines),
+                          "charsReturned": sum(len(x) + 1 for x in lines)}))
     elif mode == "log":
         j = signed("/admin/api/log", b"", method="GET")
         print("\n".join(j.get("lines") or []))
@@ -66,7 +77,7 @@ def main():
         j = signed("/admin/api/state", b"", method="GET")
         print(json.dumps(j.get("status") or j, indent=1))
     else:
-        sys.exit("mode: deploy|restart|rollback|log|state|health")
+        sys.exit("mode: deploy|restart|rollback|clear-log|log-meta|log|state|health")
 
 if __name__ == "__main__":
     main()
