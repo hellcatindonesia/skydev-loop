@@ -1,0 +1,75 @@
+name: analisis-log-v202-pagi
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis log v202 sesi pagi 2026-12-31 tersanitasi
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=10000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=60).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"),"logMode",j.get("logMode"))
+          def red(ln):
+              ln=re.sub(r"([0-9a-fA-F]{8})-[0-9a-fA-F-]{27,}",r"\1-<uuid>",ln)
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|passwd|token|jwt|authorization|signature|deploykey|secret|pin)[=: ]+\S+",r"\1=<redacted>",ln)
+              ln=re.sub(r"eyJ[\w.-]+","<jwt>",ln)
+              ln=re.sub(r"\b[0-9a-fA-F]{32,}\b",lambda m:m.group(0)[:16]+"<hex-potong>",ln)
+              return ln
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m:
+                  cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip():
+                  cur[3].append(ln)
+          print("blocks",len(blocks))
+          if blocks:
+              print("rentang_blok_UTC",blocks[0][0],"#%d"%blocks[0][1],blocks[0][2],"->",blocks[-1][0],"#%d"%blocks[-1][1],blocks[-1][2])
+          # Sesi Bartes 05:26-05:31 WIB 2026-12-31 = 22:26-22:31 UTC 2026-12-30; lebarkan 22:15-22:45 UTC
+          def inwin(b,lo="2026-12-30 22:15",hi="2026-12-30 22:45"):
+              return lo<=b[0][:16]<=hi
+          win=[b for b in blocks if inwin(b)]
+          print("blok_jendela_2215_2245UTC",len(win))
+          print("hitung_kind_jendela",collections.Counter(k for _,_,k,_ in win).most_common(60))
+          print("hitung_kind_total",collections.Counter(k for _,_,k,_ in blocks).most_common(40))
+          def show(title,sel,cap=900):
+              print("\n===",title,"n=",len(sel),"===")
+              for t,n,k,body in sel:
+                  print(t,"#%d"%n,k,red(" | ".join(body))[:cap])
+          def pick(pat,src):
+              r=re.compile(pat,re.I)
+              return [b for b in src if r.search(b[2]) or r.search(" | ".join(b[3]))]
+          REL=r"house|visit|join|slot|login|allocation|destination|leave|multi-sesi|RINGKASAN|auth|tcp-close|tcp-badframe|disconnect|enter|room|layout|furniture|pet|error|gagal|ditolak|anomali|unhandled|exception|traceback"
+          relwin=pick(REL,win)
+          # feather-event/send hanya bila body benar-benar menyebut kata kunci inti
+          CORE=re.compile(r"house|join|slot|login|allocation|destination|visit|leave|error|gagal|ditolak",re.I)
+          relwin=[b for b in relwin if not b[2].startswith("feather") or CORE.search(" | ".join(b[3]))]
+          show("RELEVAN house/join/slot/login jendela 22:15-22:45 UTC kronologis",relwin,cap=1000)
+          show("HOUSE semua jendela",pick(r"house",win),cap=1000)
+          show("JOIN/ALLOCATION/DESTINATION jendela",pick(r"join|allocation|destination|dest=",win),cap=1000)
+          show("SLOT jendela",pick(r"slot",win),cap=1000)
+          show("LOGIN/AUTH jendela",pick(r"login|auth|Connected",win),cap=800)
+          show("ERROR/ANOMALI jendela",pick(r"ANOMALI|UNHANDLED|error|gagal|DITOLAK|exception|traceback|badframe",win),cap=1000)
+          show("SEMUA blok jendela inti 22:24-22:34 UTC (non-feather + feather inti)",[b for b in win if "2026-12-30 22:24"<=b[0][:16]<="2026-12-30 22:34" and (not b[2].startswith("feather") or CORE.search(" | ".join(b[3])))],cap=800)
+          show("BLOK TERAKHIR 30",blocks[-30:],cap=700)
+          PY
