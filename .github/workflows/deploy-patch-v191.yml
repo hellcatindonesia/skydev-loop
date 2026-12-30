@@ -2,8 +2,9 @@ name: deploy-patch-v191
 on:
   workflow_dispatch:
     inputs:
-      expected_sha256: "f83f43480315746b6127f78faff088912f0b63673d6481c2ff6921d4b1bc5bbc"
-        description: "sha256 main.py v190"
+      expected_sha256:
+        description: "sha256 main.py v191"
+        default: "f83f43480315746b6127f78faff088912f0b63673d6481c2ff6921d4b1bc5bbc"
         required: true
 permissions:
   contents: read
