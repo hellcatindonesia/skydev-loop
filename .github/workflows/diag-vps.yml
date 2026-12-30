@@ -36,7 +36,7 @@ jobs:
           # blok mulai 12:09:00 waktu server (=17:09 WIB)
           start=None
           for i,ln in enumerate(lines):
-              if "2026-12-30 12:09:" in ln and ln.startswith("====="):
+              if "2026-12-30 12:08:" in ln and ln.startswith("====="):
                   start=i; break
           print("start_idx",start)
           if start is not None:
