@@ -1,0 +1,92 @@
+name: deploy-patch-v206
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha256:
+        description: "sha256 main.py v206"
+        default: "ac7aaa561ecf8ba57493ec496e8583bce0b7d4d0d5b8aa7d8c79093cc81587f7"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pkxd-vps-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dekripsi base + patch v178-v206 + verifikasi
+        env:
+          PKXD_SOURCE_KEY: ${{ secrets.PKXD_SOURCE_KEY }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/main.py.enc -out main.py -pass env:PKXD_SOURCE_KEY
+          python3 deploy/patch_v178.py main.py
+          python3 deploy/patch_v179.py main.py
+          python3 deploy/patch_v180.py main.py deploy/iap_blob.txt
+          python3 deploy/patch_v181.py main.py
+          python3 deploy/patch_v182.py main.py
+          python3 deploy/patch_v183.py main.py
+          python3 deploy/patch_v184.py main.py
+          python3 deploy/patch_v185.py main.py
+          python3 deploy/patch_v186.py main.py
+          python3 deploy/patch_v187.py main.py
+          python3 deploy/patch_v188.py main.py
+          python3 deploy/patch_v189.py main.py
+          python3 deploy/patch_v190.py main.py
+          python3 deploy/patch_v191.py main.py
+          python3 deploy/patch_v192.py main.py
+          python3 deploy/patch_v193.py main.py
+          python3 deploy/patch_v194.py main.py
+          python3 deploy/patch_v195.py main.py
+          python3 deploy/patch_v196.py main.py
+          python3 deploy/patch_v197.py main.py
+          python3 deploy/patch_v198.py main.py
+          python3 deploy/patch_v199.py main.py
+          python3 deploy/patch_v200.py main.py
+          python3 deploy/patch_v201.py main.py
+          python3 deploy/patch_v202.py main.py
+          python3 deploy/patch_v203.py main.py
+          python3 deploy/patch_v204.py main.py
+          python3 deploy/patch_v205.py main.py
+          python3 deploy/patch_v206.py main.py
+          echo "$EXPECTED_SHA256  main.py" | sha256sum -c -
+          python3 -m py_compile main.py deploy_ke_vps.py
+      - name: Deploy bertanda tangan
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: python3 deploy_ke_vps.py deploy main.py
+      - name: Tunggu prewarm lalu bersihkan log + verifikasi health
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          sleep 45
+          for i in $(seq 1 24); do
+            H=$(python3 deploy_ke_vps.py health); echo "$H"
+            echo "$H" | grep -q '"pillow":true' && break
+            sleep 10
+          done
+          python3 deploy_ke_vps.py clear-log
+          python3 deploy_ke_vps.py log-meta
+          python3 deploy_ke_vps.py health
+      - name: State resource ringkas
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,secrets,time,urllib.request
+          base=os.environ['PKXD_VPS_URL'].rstrip('/'); key=os.environ['PKXD_DEPLOY_KEY']
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(key.encode(),(ts+'.'+nonce+'.').encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(base+'/admin/api/state',headers={'X-PKXD-Admin':'1','X-Deploy-Timestamp':ts,'X-Deploy-Nonce':nonce,'X-Deploy-Signature':sig})
+          st=json.loads(urllib.request.urlopen(req,timeout=60).read())['status']
+          print(json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','logBytes','dbBytes','deployBackups','resource')},indent=1))
+          PY
