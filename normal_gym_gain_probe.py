@@ -7,7 +7,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lookup_uuid as L
 import gift_diag as G
 from petgym_diag import build_pet_page_request, _raw_fields, _str_field
-from brotchy_gain_probe import dec
+def dec(data, depth=0):
+    import struct
+    out=[]
+    for fno,wt,v in _raw_fields(data):
+        if wt==0: out.append([fno, v-(1<<64) if v>=(1<<63) else v])
+        elif wt in (1,5): out.append([fno, v])
+        elif wt==2:
+            item=[fno,"bytes",len(v)]
+            try:
+                t=v.decode()
+                if t and all(32<=ord(c)<127 for c in t): item.append(t)
+            except Exception: pass
+            if depth<3 and len(v)>1:
+                sub=dec(v,depth+1)
+                if sub: item.append(sub)
+            out.append(item)
+    return out
 
 def pb_int(f,v): return bytes([(f<<3)|0])+L.varint(v)
 def pb_str(f,s):
@@ -63,7 +79,18 @@ async def main():
                     p.get(3),p.get(12),p.get(6),p.get(13,0),p.get(22),p.get(20),p.get(19)))
             return pets
         pets=page("page-awal")
-        send("petGym",bytes.fromhex("0801"),"status-awal")
+        seen.clear(); send("petGym",bytes.fromhex("0801"),"status-awal")
+        # selesaikan training lama yang menghalangi (progress penuh)
+        for n,d in list(seen):
+            if n=="petGym":
+                for fno,wt,v in _raw_fields(d):
+                    if fno==3 and wt==2:
+                        for f2,w2,v2 in _raw_fields(bytes(v)):
+                            if f2==1 and w2==2:
+                                lama=bytes(v2).decode()
+                                print("TRAINING_LAMA",lama)
+                                send("petGym",bytes.fromhex("0803")+pb_str(2,lama),"complete-lama",8)
+        send("petGym",bytes.fromhex("0801"),"status-sesudah-lama")
         target=None
         for p in pets:
             if p.get(6)==2 and int(p.get(13,0) or 0)<120:
