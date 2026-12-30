@@ -45,11 +45,11 @@ jobs:
           print("blocks",len(blocks))
           if blocks:
               print("rentang_blok_UTC",blocks[0][0],"#%d"%blocks[0][1],blocks[0][2],"->",blocks[-1][0],"#%d"%blocks[-1][1],blocks[-1][2])
-          # Sesi Bartes 05:26-05:31 WIB 2026-12-31 = 22:26-22:31 UTC 2026-12-30; lebarkan 22:15-22:45 UTC
-          def inwin(b,lo="2026-12-30 22:15",hi="2026-12-30 22:45"):
+          # Sesi Bartes 05:26-05:31 WIB = 00:26-00:31 waktu log (server UTC+2, terbukti run 52853667238); lebarkan 00:20-00:40
+          def inwin(b,lo="2026-12-31 00:20",hi="2026-12-31 00:40"):
               return lo<=b[0][:16]<=hi
           win=[b for b in blocks if inwin(b)]
-          print("blok_jendela_2215_2245UTC",len(win))
+          print("blok_jendela_0020_0040_logtime_UTCplus2",len(win))
           print("hitung_kind_jendela",collections.Counter(k for _,_,k,_ in win).most_common(60))
           print("hitung_kind_total",collections.Counter(k for _,_,k,_ in blocks).most_common(40))
           def show(title,sel,cap=900):
@@ -64,12 +64,14 @@ jobs:
           # feather-event/send hanya bila body benar-benar menyebut kata kunci inti
           CORE=re.compile(r"house|join|slot|login|allocation|destination|visit|leave|error|gagal|ditolak",re.I)
           relwin=[b for b in relwin if not b[2].startswith("feather") or CORE.search(" | ".join(b[3]))]
-          show("RELEVAN house/join/slot/login jendela 22:15-22:45 UTC kronologis",relwin,cap=1000)
+          show("RELEVAN house/join/slot/login jendela 00:20-00:40 waktu-log kronologis",relwin,cap=1000)
           show("HOUSE semua jendela",pick(r"house",win),cap=1000)
           show("JOIN/ALLOCATION/DESTINATION jendela",pick(r"join|allocation|destination|dest=",win),cap=1000)
           show("SLOT jendela",pick(r"slot",win),cap=1000)
           show("LOGIN/AUTH jendela",pick(r"login|auth|Connected",win),cap=800)
           show("ERROR/ANOMALI jendela",pick(r"ANOMALI|UNHANDLED|error|gagal|DITOLAK|exception|traceback|badframe",win),cap=1000)
-          show("SEMUA blok jendela inti 22:24-22:34 UTC (non-feather + feather inti)",[b for b in win if "2026-12-30 22:24"<=b[0][:16]<="2026-12-30 22:34" and (not b[2].startswith("feather") or CORE.search(" | ".join(b[3])))],cap=800)
+          show("SEMUA blok jendela inti 00:25-00:32 waktu-log (non-feather + feather inti)",[b for b in win if "2026-12-31 00:25"<=b[0][:16]<="2026-12-31 00:32" and (not b[2].startswith("feather") or CORE.search(" | ".join(b[3])))],cap=800)
+          show("SESI/MULTI/NAMA/POSISI/LEAVE jendela",pick(r"multi-sesi|diag188-sesi|RINGKASAN-SESI|nama-|posisi-|leave|multiplex",win),cap=900)
+          show("HOUSE-PET/PET-REQ jendela",pick(r"house-pet|pet-req|house_pet",win),cap=800)
           show("BLOK TERAKHIR 30",blocks[-30:],cap=700)
           PY
