@@ -98,8 +98,16 @@ async def main():
         assert target,"tidak ada pet stage2 xp<120"
         pet_id=target[3]
         print("TARGET",pet_id,"type",target.get(12),"stage",target.get(6),"xp",target.get(13,0),"level",target.get(22))
-        send("pet",pb_int(1,4)+pb_str(2,pet_id),"activate",6)
-        for _aid in ("d3dc3e6e-00d0-4a92-a0ac-29c0b36dbb25","67f85282-437f-49d8-9da5-642b8bfad466","fbd4cdcd-7a15-4657-834e-322593d3daaa","acc2aece-e1fc-476f-a372-c189896891a1"):
+        seen.clear(); send("pet",pb_int(1,4)+pb_str(2,pet_id),"activate",6)
+        import re as _re
+        _acts=[]
+        for n,d in seen:
+            if n=="petneed":
+                for _m in _re.findall(rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",d):
+                    _a=_m.decode()
+                    if _a not in _acts: _acts.append(_a)
+        print("ACTIVITIES_SLOT",_acts)
+        for _aid in _acts:
             send("petneed",pb_int(1,0)+pb_str(2,pet_id)+pb_str(3,_aid),"need-complete",6)
         pets=page("page-sesudah-need")
         print("SESUDAH_NEED",[p for p in pets if p.get(3)==pet_id])
