@@ -83,6 +83,8 @@ create table if not exists public.pkxd_youni_photos (
   bytes bigint,
   created_at timestamptz not null default now()
 );
+grant all on public.pkxd_accounts to service_role;
+grant all on public.pkxd_youni_photos to service_role;
 alter table public.pkxd_accounts enable row level security;
 alter table public.pkxd_youni_photos enable row level security;
 create or replace function public.pkxd_touch_updated_at() returns trigger as $$
