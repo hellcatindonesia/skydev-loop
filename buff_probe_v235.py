@@ -65,7 +65,7 @@ def decode(label, d):
         return {"successful": bool(f.get(1, [0])[0]),
                 "error": s(f[2][0]) if 2 in f else None,
                 "buffStatus": buff_decode(f[3][0]) if 3 in f else None,
-                "lootboxMilestones": [x for x in f.get(4, [])],
+                "lootboxMilestones": [list(x) if isinstance(x,(bytes,bytearray)) else x for x in f.get(4, [])],
                 "lootBoxOfferId": s(f[5][0]) if 5 in f else None,
                 "fields": sorted(f)}
     if label == "pizza-create":
