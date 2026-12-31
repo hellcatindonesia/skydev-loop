@@ -6,7 +6,7 @@ import asyncio, json, os, sys, time
 import house_template_probe as H
 import lookup_uuid as L
 
-NAMES = ["MR・ノNEON늑BUNNY", "NEON BUNNY", "MR・ノNEON늑BUNNY#431", "SkyDev#431", "BUNNY#431"]
+NAMES = ["BUNNY#431"]
 
 async def main():
     email = os.getenv("PROBE_A_EMAIL", "").strip()
@@ -18,7 +18,7 @@ async def main():
     L.VERSION, L.GAME_PROTOCOL = "1.95.4", "1.95.0"
     L.HEADERS_BASE = {**L.HEADERS_BASE, "X-Protocol-Version": "1.95.0"}
     async with L.AsyncSession(impersonate="chrome110", verify=False) as session:
-        a = await H.login_account(session, "A", email, password, dev)
+        a = await H.login_account(session, "A", email, password, dev, dest="8afece33-22f6-4277-982a-e6e12d198c75")
         if not a:
             return 1
         hit = None
