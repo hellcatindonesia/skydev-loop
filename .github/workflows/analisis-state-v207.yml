@@ -1,0 +1,65 @@
+name: analisis-state-v207
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Layouts rumah tersanitasi dari Supabase
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request
+          URL="https://drdnsshxocepdqatqcmz.supabase.co"
+          KEY=os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+          req=urllib.request.Request(URL+"/rest/v1/pkxd_accounts?select=*",
+              headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
+          rows=json.loads(urllib.request.urlopen(req,timeout=30).read())
+          print("rows",len(rows),"cols",sorted(rows[0].keys()) if rows else [])
+          def pb_fields(raw):
+              # hitung entri per field protobuf kasar
+              out={}; i=0
+              while i<len(raw):
+                  tag=0;sh=0
+                  while True:
+                      b=raw[i];i+=1;tag|=(b&127)<<sh;sh+=7
+                      if not b&128: break
+                  fn,wt=tag>>3,tag&7; out[fn]=out.get(fn,0)+1
+                  if wt==0:
+                      while raw[i]&128: i+=1
+                      i+=1
+                  elif wt==2:
+                      ln=0;sh=0
+                      while True:
+                          b=raw[i];i+=1;ln|=(b&127)<<sh;sh+=7
+                          if not b&128: break
+                      i+=ln
+                  elif wt==5: i+=4
+                  elif wt==1: i+=8
+                  else: break
+              return out
+          for r in rows:
+              acc=r.get("data") or r.get("account") or r.get("payload") or {}
+              if isinstance(acc,str):
+                  try: acc=json.loads(acc)
+                  except Exception: acc={}
+              if not isinstance(acc,dict): acc={}
+              h=acc.get("house") or {}
+              nick=str(acc.get("nickname") or r.get("nickname") or "?")[:24]
+              print("ACC",nick,"type",h.get("type"),"slot",h.get("slot"),
+                    "rawHex_len",len(str(h.get("rawHex") or ""))//2,
+                    "layouts",{k:len(str(v))//2 for k,v in (h.get("layouts") or {}).items()})
+              for k,v in (h.get("layouts") or {}).items():
+                  try:
+                      raw=bytes.fromhex(str(v)); print("  layout",k,"len",len(raw),"fields",pb_fields(raw))
+                  except Exception as e: print("  layout",k,"ERR",e)
+              if h.get("rawHex"):
+                  try:
+                      raw=bytes.fromhex(str(h["rawHex"])); print("  rawHex fields",pb_fields(raw))
+                  except Exception as e: print("  rawHex ERR",e)
+          PY
