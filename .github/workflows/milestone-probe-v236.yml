@@ -1,0 +1,23 @@
+name: DIAG Milestone Probe v236 (akun tes)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q curl_cffi urllib3
+      - name: Probe milestone lootbox server asli v236
+        env:
+          PROBE_EMAIL: ${{ secrets.PROBE_V236_EMAIL }}
+          PROBE_PASSWORD: ${{ secrets.PROBE_V236_PASSWORD }}
+        run: python -u milestone_probe_v236.py
