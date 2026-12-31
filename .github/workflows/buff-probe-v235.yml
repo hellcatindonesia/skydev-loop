@@ -1,0 +1,23 @@
+name: DIAG Buff Probe v235 (akun tes, read-only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q curl_cffi urllib3
+      - name: Probe buff pizza buah server asli v235 read-only
+        env:
+          PROBE_EMAIL: ${{ secrets.PROBE_V235_EMAIL }}
+          PROBE_PASSWORD: ${{ secrets.PROBE_V235_PASSWORD }}
+        run: python -u buff_probe_v235.py
