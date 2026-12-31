@@ -1,0 +1,87 @@
+name: analisis-log-v221
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis log v221 dua pemain interior rumah tidak bertemu
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from collections import Counter
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"))
+          if lines:
+              print("baris_pertama",lines[0][:200])
+              print("baris_terakhir",lines[-1][:200])
+          UUID=re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",re.I)
+          def red(ln,hexcap=160):
+              for u in set(UUID.findall(ln)):
+                  ln=ln.replace(u.encode().hex(),"<uuid-hex>"); ln=ln.replace(u,u[:8]+"-<uuid>")
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
+              ln=re.sub(r"eyJ[A-Za-z0-9_.-]+","<jwt>",ln)
+              def cut(m):
+                  h=m.group(1)
+                  return "hex="+h[:hexcap]+("...<potong total_hex=%d>"%len(h) if len(h)>hexcap else "")
+              ln=re.sub(r"hex=([0-9a-fA-F]+)",cut,ln)
+              return ln
+          def ringkas(body,cap=1600):
+              txt=re.sub(r" hex=([0-9a-fA-F]+)",lambda m:" hex=<len%d>"%len(m.group(1))," | ".join(body))
+              return red(txt,0)[:cap]
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          print("blocks",len(blocks))
+          if blocks:
+              print("block_pertama",blocks[0][0],"#%d"%blocks[0][1],blocks[0][2])
+              print("block_terakhir",blocks[-1][0],"#%d"%blocks[-1][1],blocks[-1][2])
+          print("kinds",Counter(k for _,_,k,_ in blocks).most_common(80))
+          print("=== SEMUA house-v218/v219/v221 ===")
+          for t,n,k,body in blocks:
+              if k in ("house-v218","house-v219","house-v221"):
+                  print(t,"#%d"%n,k,ringkas(body,1200))
+          print("=== KATA KUNCI edit_home/kick/error/exception/traceback ===")
+          for t,n,k,body in blocks:
+              txt=" ".join(body)
+              if re.search(r"edit_home|kick|exception|traceback|\berror\b",txt,re.I):
+                  print(t,"#%d"%n,k,ringkas(body,1200))
+          KEYS=("diag208-visit","diag208-house","diag208-sesi","house-v218","house-v219","house-v221","spawn","leave","ANOMALI")
+          print("=== TIMELINE RELEVAN ===")
+          for t,n,k,body in blocks:
+              if not any(x in k for x in KEYS): continue
+              print(t,"#%d"%n,k,ringkas(body,1600))
+          print("=== diag208-frame ringkas (tanpa hex) ===")
+          for t,n,k,body in blocks:
+              if k!="diag208-frame": continue
+              print(t,"#%d"%n,ringkas(body,1000))
+          print("=== BLOK MENYEBUT SkyDev/Wannabe (selain frame) ===")
+          for t,n,k,body in blocks:
+              if k=="diag208-frame": continue
+              txt=" ".join(body)
+              if "SkyDev" in txt or "Wannabe" in txt:
+                  print(t,"#%d"%n,k,ringkas(body,1000))
+          print("=== BLOK TERAKHIR 60 ===")
+          for t,n,k,body in blocks[-60:]:
+              print(t,"#%d"%n,k,ringkas(body,900))
+          PY
