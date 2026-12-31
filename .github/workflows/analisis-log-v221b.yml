@@ -1,0 +1,76 @@
+name: analisis-log-v221b
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dekode C dan tbulv sesi interior v221
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,struct,time,urllib.request,zlib
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"))
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          def decode_tbulv(b):
+              # event: op8 len5 'tbulv' pid keylen key typed
+              try:
+                  pid=struct.unpack(">i",b[7:11])[0]; kl=struct.unpack(">i",b[11:15])[0]
+                  key=b[15:15+kl].decode(errors="replace"); t=b[15+kl]; v=b[16+kl:]
+                  if t==1: val=repr(v.decode(errors="replace")[:80])
+                  elif t==2: val=str(struct.unpack(">i",v[:4])[0]) if len(v)>=4 else "?"
+                  elif t==3: val="byte%d"%(v[0] if v else -1)
+                  elif t==4: val=str(bool(v and v[0]))
+                  elif t==5: val="bytes_len%d head=%s"%(len(v),v[:24].hex())
+                  elif t==6: val="ints"+str([struct.unpack(">i",v[i:i+4])[0] for i in range(0,min(len(v),40),4)])
+                  else: val="type%d len%d head=%s"%(t,len(v),v[:24].hex())
+                  return "pid=%d key=%s %s"%(pid,key,val)
+              except Exception as e: return "decode_gagal %r"%e
+          def decode_c(b):
+              # event op8 len1 'C' + raw-deflate record 18B + 00
+              try:
+                  raw=zlib.decompress(b[3:],-15)
+                  rec=raw[:18]
+                  x,y,z,rot=struct.unpack(">ffff",rec[2:18])
+                  return "idx=%d seq=%d xyz=(%.2f,%.2f,%.2f) rot=%.2f rawlen=%d"%(rec[0],rec[1],x,y,z,rot,len(raw))
+              except Exception as e: return "c_decode_gagal %r head=%s"%(e,b[:20].hex())
+          print("=== diag208-frame dekode tbulv/C/PL ===")
+          for t,n,k,body in blocks:
+              if k!="diag208-frame": continue
+              txt=" ".join(body)
+              m=re.search(r"pid=(\d+) dt_ms=(\d+) (in|out) (.*?) hex=([0-9a-fA-F]+)",txt)
+              if not m: continue
+              pid,dt,arah,rest,hx=m.group(1),m.group(2),m.group(3),m.group(4),m.group(5)
+              try: b=bytes.fromhex(hx)
+              except Exception: continue
+              if "name=tbulv" in rest:
+                  print(t,"pid",pid,"dt",dt,arah,"tbulv",decode_tbulv(b))
+              elif "C_ke=" in rest:
+                  print(t,"pid",pid,"dt",dt,arah,rest.split()[0],decode_c(b))
+              elif "name=PL" in rest:
+                  print(t,"pid",pid,"dt",dt,arah,"PL hex",hx[:80])
+          print("=== posisi-v171 / spawn / multi-sesi ===")
+          for t,n,k,body in blocks:
+              if k in ("posisi-v171","spawn-v215","spawn-v205","spawn-v203","multi-sesi-v117","leave-v164"):
+                  print(t,"#%d"%n,k," | ".join(body)[:400])
+          PY
