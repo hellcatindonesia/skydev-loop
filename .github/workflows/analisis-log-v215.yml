@@ -1,0 +1,58 @@
+name: analisis-log-v215
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis log v214 respawn spawn pet
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from collections import Counter
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"))
+          UUID=re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",re.I)
+          def red(ln):
+              for u in set(UUID.findall(ln)):
+                  ln=ln.replace(u.encode().hex(),"<uuid-hex>"); ln=ln.replace(u,u[:8]+"-<uuid>")
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
+              ln=re.sub(r"hex=([0-9a-f]{200})[0-9a-f]+",r"hex=\1...<potong>",ln)
+              return ln[:1600]
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          print("blocks",len(blocks))
+          print("kinds",Counter(k for _,_,k,_ in blocks).most_common(60))
+          KEYS=("house","diag208","pet","spawn","multi-sesi","leave","RINGKASAN","diag188-sesi","allocation","tcp")
+          for t,n,k,body in blocks:
+              if any(x in k for x in KEYS):
+                  print(t,"#%d"%n,k,red(" | ".join(body))[:900])
+          print("=== frame-in/out musthave nama unik ===")
+          names=Counter()
+          for t,n,k,body in blocks:
+              if k=="diag188-musthave":
+                  mm=re.search(r"frame-(in|out) (?:name=)?(\S+)", " ".join(body))
+                  if mm: names[mm.group(1)+":"+mm.group(2)]+=1
+          print(names.most_common(80))
+          PY
