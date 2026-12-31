@@ -1,0 +1,24 @@
+name: DIAG Visit Template Preset Probe (read-only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q curl_cffi urllib3
+      - name: Probe visit rumah akun utama (read-only)
+        env:
+          PROBE_A_EMAIL: ${{ secrets.PROBE_HOUSE_A_EMAIL }}
+          PROBE_A_PASSWORD: ${{ secrets.PROBE_HOUSE_A_PASSWORD }}
+          DEVICE_ID_A: ""
+        run: python -u visit_template_preset_probe.py
