@@ -1,0 +1,210 @@
+name: analisis-log-v211-visit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis log v211 visit rumah
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from collections import Counter,defaultdict
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"))
+          if lines:
+              print("baris_pertama",lines[0][:200])
+              print("baris_terakhir",lines[-1][:200])
+          UUID=re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",re.I)
+          def red(ln,hexcap=160):
+              for u in set(UUID.findall(ln)):
+                  ln=ln.replace(u.encode().hex(),"<uuid-hex>"); ln=ln.replace(u,u[:8]+"-<uuid>")
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
+              ln=re.sub(r"eyJ[A-Za-z0-9_.-]+","<jwt>",ln)
+              def cut(m):
+                  h=m.group(1)
+                  return "hex="+h[:hexcap]+("...<potong total_hex=%d>"%len(h) if len(h)>hexcap else "")
+              ln=re.sub(r"hex=([0-9a-fA-F]+)",cut,ln)
+              return ln
+          # --- protobuf generik ---
+          def parse_pb(b):
+              f=defaultdict(list); i=0
+              while i<len(b):
+                  # varint tag
+                  shift=0; tag=0
+                  while True:
+                      if i>=len(b): return f
+                      c=b[i]; i+=1; tag|=(c&0x7f)<<shift; shift+=7
+                      if not (c&0x80): break
+                  fn=tag>>3; wt=tag&7
+                  if fn==0: break
+                  if wt==0:
+                      shift=0; v=0
+                      while True:
+                          if i>=len(b): break
+                          c=b[i]; i+=1; v|=(c&0x7f)<<shift; shift+=7
+                          if not (c&0x80): break
+                      f[fn].append(v)
+                  elif wt==2:
+                      shift=0; ln2=0
+                      while True:
+                          if i>=len(b): break
+                          c=b[i]; i+=1; ln2|=(c&0x7f)<<shift; shift+=7
+                          if not (c&0x80): break
+                      f[fn].append(b[i:i+ln2]); i+=ln2
+                  elif wt==5:
+                      f[fn].append(b[i:i+4]); i+=4
+                  elif wt==1:
+                      f[fn].append(b[i:i+8]); i+=8
+                  else:
+                      break
+              return f
+          def s_of(v):
+              if isinstance(v,int): return str(v)
+              try:
+                  t=v.decode("utf-8")
+                  if all(ord(c)>=32 and ord(c)!=127 for c in t) and len(t)<=80:
+                      return repr(red(t))
+              except Exception: pass
+              return "<bytes len=%d>"%len(v)
+          def ringkas_pb(b):
+              f=parse_pb(b); parts=[]
+              for fn in sorted(f):
+                  vals=f[fn]
+                  parts.append("f%d=%s%s"%(fn,s_of(vals[0]),(" x%d"%len(vals)) if len(vals)>1 else ""))
+              return " ".join(parts) if parts else "(kosong)"
+          def house_resp_decode(b):
+              f=parse_pb(b); out=[]
+              for fn in (1,2,3,4,5,6,7,12):
+                  if fn in f: out.append("f%d=%s"%(fn,s_of(f[fn][0])))
+                  else: out.append("f%d=ABSEN"%fn)
+              for fn in (8,9,10,11):
+                  out.append("f%d_x%d"%(fn,len(f.get(fn,[]))))
+              if 13 in f:
+                  v=f[13][0]
+                  if isinstance(v,(bytes,bytearray)):
+                      out.append("f13=<%s>"%ringkas_pb(bytes(v)))
+                  else:
+                      out.append("f13=%s"%s_of(v))
+              else:
+                  out.append("f13=ABSEN")
+              extra=[fn for fn in sorted(f) if fn not in (1,2,3,4,5,6,7,8,9,10,11,12,13)]
+              if extra: out.append("field_lain=%s"%extra)
+              return " ".join(out)
+          def house_data_decode(b):
+              f=parse_pb(b)
+              sky="ABSEN"
+              if 6 in f and isinstance(f[6][0],(bytes,bytearray)):
+                  sky="<%s>"%ringkas_pb(bytes(f[6][0]))
+              elif 6 in f:
+                  sky=s_of(f[6][0])
+              return "len=%d f1_type=%s walls_f2=%d rooms_f3=%d ext_f4=%d int_f5=%d sky_f6=%s field_lain=%s"%(
+                  len(b),s_of(f[1][0]) if 1 in f else "ABSEN",len(f.get(2,[])),len(f.get(3,[])),
+                  len(f.get(4,[])),len(f.get(5,[])),sky,[fn for fn in sorted(f) if fn not in (1,2,3,4,5,6)])
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          print("blocks",len(blocks))
+          if blocks:
+              print("block_pertama",blocks[0][0],"#%d"%blocks[0][1],blocks[0][2])
+              print("block_terakhir",blocks[-1][0],"#%d"%blocks[-1][1],blocks[-1][2])
+          print("kinds",Counter(k for _,_,k,_ in blocks).most_common(80))
+          # --- hitungan house req eid ---
+          eid_counter=Counter(); house_kinds=Counter()
+          for t,n,k,body in blocks:
+              txt=" ".join(body)
+              if k=="diag208-house":
+                  mm=re.search(r"req eid=(\d+)",txt)
+                  if mm: eid_counter[int(mm.group(1))]+=1
+                  for tag in ("req eid","select type","getall","visit house_data","visit ensure_spawn","visit respons","respons-sendiri"):
+                      if tag in txt: house_kinds[tag]+=1
+          print("=== HITUNGAN house req eid (diag208-house) ===")
+          print("eid_counter",dict(sorted(eid_counter.items())))
+          print("house_tags",dict(house_kinds))
+          print("eid0_sampai_server",eid_counter.get(0,0))
+          # --- timeline relevan ---
+          KEYS=("diag208","house","spawn","multi-sesi","leave","RINGKASAN","allocation","tcp","pet","ANOMALI","FRAME")
+          print("=== TIMELINE RELEVAN (diag208/house/spawn/tcp/dll) ===")
+          for t,n,k,body in blocks:
+              if not any(x in k for x in KEYS):
+                  continue
+              txt="\n".join(body)
+              if k=="diag208-sebelum":
+                  print(t,"#%d"%n,k)
+                  for bl in body:
+                      print("   ",red(bl,120)[:700])
+                  continue
+              if k=="diag208-frame":
+                  # ringkas: buang hex panjang, simpan dt/arah/op/name/len/ringkas
+                  mm=re.search(r"(visit#\S+ pid=\S+ dt_ms=\d+ (?:in|out) .*?)(?: hex=|$)",txt)
+                  print(t,"#%d"%n,k,red(mm.group(1) if mm else txt,0)[:900])
+                  continue
+              print(t,"#%d"%n,k,red(txt.replace("\n"," | "),200)[:1400])
+              # decode hex house
+              if k=="diag208-house":
+                  hm=re.search(r"hex=([0-9a-fA-F]+)",txt)
+                  if hm and "..." not in txt[hm.end():hm.end()+30]:
+                      try:
+                          b=bytes.fromhex(hm.group(1))
+                          if "visit house_data" in txt:
+                              print("    DECODE house_data:",house_data_decode(b))
+                          elif any(x in txt for x in ("visit respons","respons-sendiri","select type")):
+                              print("    DECODE house_resp:",house_resp_decode(b))
+                          elif "getall" in txt:
+                              f=parse_pb(b)
+                              print("    DECODE getall: f1=%s f2=%s layouts_f3=%d lens=%s"%(
+                                  s_of(f[1][0]) if 1 in f else "ABSEN",
+                                  s_of(f[2][0]) if 2 in f else "ABSEN",
+                                  len(f.get(3,[])),
+                                  [len(x) if isinstance(x,(bytes,bytearray)) else x for x in f.get(3,[])]))
+                              for idx,x in enumerate(f.get(3,[])):
+                                  if isinstance(x,(bytes,bytearray)):
+                                      print("      layout[%d] %s"%(idx,house_data_decode(bytes(x))))
+                          elif "req eid" in txt:
+                              print("    DECODE req:",ringkas_pb(b))
+                      except Exception as e:
+                          print("    DECODE gagal",repr(e))
+                  elif hm:
+                      print("    hex terpotong di log, decode dilewati")
+          # --- frame terakhir per pid dari diag208-frame + sebelum ---
+          print("=== FRAME TERAKHIR per pid (diag208-frame) ===")
+          last={}
+          for t,n,k,body in blocks:
+              if k!="diag208-frame": continue
+              txt=" ".join(body)
+              mm=re.search(r"pid=(\S+) dt_ms=(\d+) (in|out) (.*)",txt)
+              if not mm: continue
+              pid,dt,arah,rest=mm.groups()
+              rest=re.sub(r" hex=.*$","",rest)
+              last.setdefault(pid,{})[arah]=(t,n,int(dt),red(rest)[:500])
+          for pid in sorted(last):
+              for arah in ("in","out"):
+                  if arah in last[pid]:
+                      t,n,dt,rest=last[pid][arah]
+                      print("pid=%s terakhir_%s %s #%d dt_ms=%d %s"%(pid,arah,t,n,dt,rest))
+          print("=== BLOK TERAKHIR 30 (semua kind, ringkas) ===")
+          for t,n,k,body in blocks[-30:]:
+              txt=" ".join(body)
+              txt=re.sub(r" hex=[0-9a-fA-F]+"," hex=<...>",txt)
+              print(t,"#%d"%n,k,red(txt,0)[:700])
+          PY
