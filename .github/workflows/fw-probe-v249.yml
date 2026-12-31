@@ -1,0 +1,23 @@
+name: DIAG Fortune Wheel Probe v249 (akun tes)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q curl_cffi urllib3
+      - name: Probe fortune wheel fw lb server asli v249 read-only
+        env:
+          PROBE_EMAIL: ${{ secrets.PROBE_V249_EMAIL }}
+          PROBE_PASSWORD: ${{ secrets.PROBE_V249_PASSWORD }}
+        run: python -u fw_probe_v249.py
