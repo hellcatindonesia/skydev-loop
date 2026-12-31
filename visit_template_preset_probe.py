@@ -6,7 +6,7 @@ import asyncio, json, os, sys, time
 import house_template_probe as H
 import lookup_uuid as L
 
-NAMES = ["MR・ノNEON늑BUNNY#431", "NEON BUNNY#431", "ヤBUNNYヤ#431"]
+NAMES = ["MR・ノNEON늑BUNNY", "NEON BUNNY", "MR・ノNEON늑BUNNY#431", "SkyDev#431", "BUNNY#431"]
 
 async def main():
     email = os.getenv("PROBE_A_EMAIL", "").strip()
