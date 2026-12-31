@@ -1,0 +1,87 @@
+name: analisis-log-v209
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis diag v209 tersanitasi
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from collections import Counter
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"))
+          UUID=re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",re.I)
+          def red(ln):
+              for u in set(UUID.findall(ln)):
+                  ln=ln.replace(u.encode().hex(),"<uuid-hex>")
+                  ln=ln.replace(u,u[:8]+"-<uuid>")
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
+              # potong hex panjang, sisakan ringkas
+              ln=re.sub(r"hex=([0-9a-f]{160})[0-9a-f]+",r"hex=\1...<potong>",ln)
+              return ln[:2400]
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m:
+                  cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip():
+                  cur[3].append(ln)
+          print("blocks",len(blocks))
+          print("kinds",Counter(k for _,_,k,_ in blocks).most_common(40))
+          visits=[(i,b) for i,b in enumerate(blocks) if b[2]=="diag208-visit" and "MULAI" in " ".join(b[3])]
+          print("visit_mulai_total",len(visits))
+          for i,b in visits[-4:]:
+              print("VISIT_CANDIDATE",b[0],"#%d"%b[1],red(" | ".join(b[3]))[:400])
+          if not visits:
+              print("TIDAK_ADA_VISIT")
+              start=max(0,len(blocks)-120)
+              vid=None
+          else:
+              start_i,last=visits[-1]
+              m=re.search(r"visit#(\d+)"," ".join(last[3])); vid=m.group(1) if m else None
+              start=max(0,start_i-6)
+          print("visit_terakhir_id",vid,"mulai_block_index",start)
+          window=blocks[start:]
+          print("window_blocks",len(window),"dari",window[0][0] if window else None,"sampai",window[-1][0] if window else None)
+          print("window_kinds",Counter(k for _,_,k,_ in window).most_common(40))
+          # hitungan HTTP/error di jendela sesudah visit terakhir
+          http=[b for b in window if "http" in b[2].lower()]
+          err=[b for b in window if re.search(r"(?i)UNHANDLED|traceback|exception|\berror\b|gagal",b[2]+" "+" ".join(b[3]))]
+          print("window_http_blocks",len(http))
+          for t,n,k,body in http:
+              print("HTTP",t,"#%d"%n,k,red(" | ".join(body))[:600])
+          print("window_error_blocks",len(err))
+          for t,n,k,body in err:
+              print("ERR",t,"#%d"%n,k,red(" | ".join(body))[:800])
+          print("=== BLOK VISIT TERAKHIR (diag208/house, sebelum diringkas) ===")
+          for t,n,k,body in window:
+              if k.startswith("diag208") or k.startswith("house"):
+                  if k=="diag208-sebelum":
+                      first=body[0] if body else ""
+                      print(t,"#%d"%n,k,red(first)[:300],"body_lines",len(body))
+                  else:
+                      print(t,"#%d"%n,k,red(" | ".join(body)))
+          print("=== TAIL 80 blocks ringkas ===")
+          for t,n,k,body in blocks[-80:]:
+              print(t,"#%d"%n,k,red(" | ".join(body))[:400])
+          PY
