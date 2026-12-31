@@ -1,0 +1,29 @@
+name: state-v254
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  state:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: State akun role audit v254 read-only
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,secrets,time,urllib.request
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/state",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          print("status",j.get("status"))
+          for a in j.get("accounts") or []:
+              print("ACCOUNT",json.dumps({k:a.get(k) for k in ("uid","nickname","role","roleTier","level","online","houseType","houseSlot","youniPosts","subscription")},ensure_ascii=False))
+          for x in (j.get("audit") or [])[:30]:
+              print("AUDIT",json.dumps(x,ensure_ascii=False))
+          PY
