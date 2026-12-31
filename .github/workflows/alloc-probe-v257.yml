@@ -20,4 +20,4 @@ jobs:
         env:
           PROBE_EMAIL: ${{ secrets.PROBE_V257_EMAIL }}
           PROBE_PASSWORD: ${{ secrets.PROBE_V257_PASSWORD }}
-        run: python -u mgt_probe_v257.py
+        run: python -u alloc_probe_v257.py
