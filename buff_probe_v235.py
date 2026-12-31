@@ -145,9 +145,10 @@ async def main():
                   {"fruit-quest-created", "fruit-quest-limit"})
         await req(a, "hwn-getxp", "hwn", H.pb_int(1, 7), {"hwn"})
         # tc cap info: eid0 f2 ? f3 spec{f1,f2} (bentuk dari log client)
-        spec = H.pb_int(1, 0) + H.pb_int(2, 0)
-        tc_data = H.pb_int(1, 0) + bytes([(3 << 3) | 2, len(spec)]) + spec
-        await req(a, "tc-cap", "tc", tc_data, {"tc"})
+        for _spec_id in (0, 1, 2, 3):
+            spec = H.pb_int(1, _spec_id) + H.pb_int(2, 0)
+            tc_data = H.pb_int(1, 0) + bytes([(3 << 3) | 2, len(spec)]) + spec
+            await req(a, "tc-cap", "tc", tc_data, {"tc"})
     for acc in accounts:
         acc["reader"].stop_flag.set()
         try: acc["sock"].close()
