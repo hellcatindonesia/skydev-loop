@@ -379,7 +379,7 @@ async def main():
     dev_b = os.getenv("DEVICE_ID_B", "")
     if not all([email_a, pass_a, email_b, pass_b]):
         print("[!] env kredensial wajib"); return 1
-    SECRETS += [email_a, pass_a, email_b, pass_b]
+    SECRETS.extend([email_a, pass_a, email_b, pass_b])
     L.VERSION, L.GAME_PROTOCOL = "1.95.4", "1.95.0"
     L.HEADERS_BASE = {**L.HEADERS_BASE, "X-Protocol-Version": "1.95.0"}
     log("versi game/protokol:", L.VERSION, L.GAME_PROTOCOL)
