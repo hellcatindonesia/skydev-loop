@@ -1,0 +1,50 @@
+name: analisis-log-v241
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log analisis streak calendar hud push v239
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,time,urllib.request
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          def signed(path):
+              ts=str(int(time.time())); nonce=secrets.token_hex(16)
+              sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+              req=urllib.request.Request(BASE+path,method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+              return json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          j=signed("/admin/api/log?lines=5000")
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"))
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          keys=("streak","strk","calendar","offercap","progressive","claim","onboarding","hud","ftue","daily","skydev","wannabe","login","joined","role")
+          for t,n,k,body in blocks:
+              joined=" | ".join(body); low=(k+" "+joined).lower()
+              if any(x in low for x in keys) or k in ("ANOMALI","UNHANDLED"):
+                  print(t,"#%d"%n,k,joined[:1600])
+          print("--- 120 blok terakhir ---")
+          for t,n,k,body in blocks[-120:]:
+              print(t,"#%d"%n,k," | ".join(body)[:600])
+          st=signed("/admin/api/state")
+          print("STATE",json.dumps({k:(st.get("status") or {}).get(k) for k in ("version","online","accounts","logBytes")}))
+          for a in st.get("accounts") or []:
+              print("AKUN_KEYS",a.get("nickname"),sorted(a.keys()))
+              print("AKUN",json.dumps({k:v for k,v in a.items() if k not in ("email","uid","userId","id")},default=str)[:3000])
+          PY
