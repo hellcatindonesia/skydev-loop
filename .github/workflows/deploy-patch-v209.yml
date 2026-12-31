@@ -56,6 +56,7 @@ jobs:
           python3 deploy/patch_v205.py main.py
           python3 deploy/patch_v206.py main.py
           python3 deploy/patch_v207.py main.py
+          python3 deploy/patch_v208.py main.py
           python3 deploy/patch_v209.py main.py
           echo "$EXPECTED_SHA256  main.py" | sha256sum -c -
           python3 -m py_compile main.py deploy_ke_vps.py
