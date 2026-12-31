@@ -1,0 +1,78 @@
+name: analisis-log-v257
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log analisis join langsung server pribadi harusnya publik v257 read-only
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          def signed(path):
+              ts=str(int(time.time())); nonce=secrets.token_hex(16)
+              sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+              req=urllib.request.Request(BASE+path,method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+              return json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          def redact(s):
+              s=re.sub(r"eyJ[A-Za-z0-9_.-]{20,}","<redacted-jwt>",s)
+              s=re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+","<redacted-email>",s)
+              s=re.sub(r"(?i)(password|passwd|token|secret|pin)\s*[=:]\s*\S+",r"\1=<redacted>",s)
+              s=re.sub(r"hex=[0-9a-fA-F]{128,}","hex=<dipotong>",s)
+              return s[:1000]
+          j=signed("/admin/api/log?lines=5000")
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server_field",j.get("server"),"logMode",j.get("logMode"))
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          print("total_blocks",len(blocks))
+          if blocks: print("rentang",blocks[0][0],"s/d",blocks[-1][0])
+          print("kind_counter",dict(collections.Counter(k for _,_,k,_ in blocks).most_common(40)))
+          # Semua request HTTP katalog/store-trees/config/gambar + prewarm + error
+          cats={
+           "ALLOC":r"allocation|private|publik|public|room=|destination|isPrivate|owner|party|invite|warga|citizen",
+           "CONFIG":r"config-portal|exhibit|npc_world|recurrent|ugc-teleporter|hotfix|world-panels|creators|news|synched",
+           "HTTPUNK":r"http-tak-dikenal|http-parse|musthave|GET |HEAD |POST ",
+           "ERROR":r"error|gagal|failed|exception|traceback|timeout|disconnect|invalid|denied|forbidden",
+           "LOGIN":r"login|auth|session|joined|init|online|offline|leave|allocation|room",
+          }
+          for nama,pat in cats.items():
+              rx=re.compile(pat,re.I)
+              rows=[(t,k," | ".join(body)) for t,n,k,body in blocks if rx.search(k+" "+" | ".join(body))]
+              print("===",nama,"total_blocks",len(rows),"per_kind",dict(collections.Counter(k for _,k,_ in rows).most_common(15)))
+              for t,k,joined in rows[-160:]:
+                  print(nama,t,k,redact(joined))
+          # Ringkasan status store-trees per path
+          st=[]
+          for t,n,k,body in blocks:
+              joined=" ".join(body)
+              if "store-trees" in joined:
+                  m=re.search(r"req (\w+) (\S+) -> (\d+) len=(\d+).*?([\d.]+)dtk",joined)
+                  if m: st.append((t,m.group(1),m.group(2),int(m.group(3)),int(m.group(4)),float(m.group(5))))
+                  else: st.append((t,"?","?",0,0,0.0))
+          print("=== RINGKASAN_STORE_TREES total",len(st))
+          print("status_counter",dict(collections.Counter(x[3] for x in st)))
+          print("method_counter",dict(collections.Counter(x[1] for x in st)))
+          print("path_unik",len({x[2] for x in st}))
+          for x in st[-60:]: print("ST",x)
+          print("=== BLOK_TERAKHIR")
+          for t,n,k,body in blocks[-160:]:
+              print("AKHIR",t,k,redact(" | ".join(body)))
+          s=(signed("/admin/api/state").get("status") or {})
+          print("STATE",json.dumps({k:s.get(k) for k in ("version","uptimeSecs","online","accounts","logBytes","dbBytes","deployBackups","ramMB","diskFreeMB","catalogCacheMB","imageCacheMB")}))
+          PY
