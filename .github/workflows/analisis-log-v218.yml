@@ -1,0 +1,78 @@
+name: analisis-log-v218
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Analisis log v218 masuk rumah error lagi
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from collections import Counter
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(BASE+"/admin/api/log?lines=5000",method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+          j=json.loads(urllib.request.urlopen(req,timeout=30).read().decode())
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server",j.get("server"))
+          if lines:
+              print("baris_pertama",lines[0][:200])
+              print("baris_terakhir",lines[-1][:200])
+          UUID=re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",re.I)
+          def red(ln,hexcap=160):
+              for u in set(UUID.findall(ln)):
+                  ln=ln.replace(u.encode().hex(),"<uuid-hex>"); ln=ln.replace(u,u[:8]+"-<uuid>")
+              ln=re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+","<email>",ln)
+              ln=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",ln)
+              ln=re.sub(r"(?i)(password|token|jwt|authorization|signature)[=: ]+\S+",r"\1=<redacted>",ln)
+              ln=re.sub(r"eyJ[A-Za-z0-9_.-]+","<jwt>",ln)
+              def cut(m):
+                  h=m.group(1)
+                  return "hex="+h[:hexcap]+("...<potong total_hex=%d>"%len(h) if len(h)>hexcap else "")
+              ln=re.sub(r"hex=([0-9a-fA-F]+)",cut,ln)
+              return ln
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          print("blocks",len(blocks))
+          if blocks:
+              print("block_pertama",blocks[0][0],"#%d"%blocks[0][1],blocks[0][2])
+              print("block_terakhir",blocks[-1][0],"#%d"%blocks[-1][1],blocks[-1][2])
+          print("kinds",Counter(k for _,_,k,_ in blocks).most_common(80))
+          print("=== SEMUA house-v218 ===")
+          for t,n,k,body in blocks:
+              if k=="house-v218":
+                  print(t,"#%d"%n,red(" | ".join(body))[:900])
+          KEYS=("diag208-visit","diag208-house","diag208-sesi","house","spawn","leave","multi-sesi","ANOMALI","tcp","allocation")
+          print("=== TIMELINE RELEVAN ===")
+          for t,n,k,body in blocks:
+              if not any(x in k for x in KEYS): continue
+              txt="\n".join(body)
+              if k=="diag208-frame": continue
+              print(t,"#%d"%n,k,red(txt.replace("\n"," | "),160)[:1600])
+          print("=== diag208-frame ringkas (tanpa hex) ===")
+          for t,n,k,body in blocks:
+              if k!="diag208-frame": continue
+              txt=" ".join(body)
+              txt=re.sub(r" hex=[0-9a-fA-F]+"," hex=<...>",txt)
+              print(t,"#%d"%n,red(txt,0)[:900])
+          print("=== BLOK TERAKHIR 40 ===")
+          for t,n,k,body in blocks[-40:]:
+              txt=re.sub(r" hex=[0-9a-fA-F]+"," hex=<...>"," ".join(body))
+              print(t,"#%d"%n,k,red(txt,0)[:700])
+          PY
