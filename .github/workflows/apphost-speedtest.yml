@@ -1,0 +1,47 @@
+name: apphost-speedtest
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  speed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Speed test aman AppHost
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          echo '--- latency health 10x ---'
+          for i in $(seq 1 10); do curl -s -o /dev/null -m 15 -w '%{http_code} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total}\n' http://45.13.237.169:15525/health; done
+          echo '--- katalog featured HEAD/GET gzip ---'
+          curl -s -I -m 20 -H 'Accept-Encoding: gzip' -w 'HEAD %{http_code} total=%{time_total} size=%{size_download}\n' http://45.13.237.169:15525/product-store/pk-xd/default/featured/v1/1_95_0.json | tail -5
+          curl -s -o /tmp/featured.gz -m 30 -H 'Accept-Encoding: gzip' -w 'GET %{http_code} ttfb=%{time_starttransfer} total=%{time_total} bytes=%{size_download} speed=%{speed_download}B/s\n' http://45.13.237.169:15525/product-store/pk-xd/default/featured/v1/1_95_0.json
+          echo '--- atlas cache GET ---'
+          curl -s -o /tmp/atlas.crn -m 20 -w 'GET %{http_code} ttfb=%{time_starttransfer} total=%{time_total} bytes=%{size_download} speed=%{speed_download}B/s\n' http://45.13.237.169:15525/sprite-atlas/textures/07f3fcc607c9cefcfc0f78192c9800e9.TIER_1.ETC2_RGBA8Crunched.crn
+          echo '--- paralel health 20 ---'
+          python3 - <<'PY'
+          import concurrent.futures,time,urllib.request,statistics
+          def one(i):
+              t=time.perf_counter()
+              with urllib.request.urlopen('http://45.13.237.169:15525/health',timeout=15) as r: r.read(); return r.status,time.perf_counter()-t
+          t=time.perf_counter()
+          with concurrent.futures.ThreadPoolExecutor(20) as ex: rows=list(ex.map(one,range(20)))
+          print('status',sorted(set(x[0] for x in rows)),'wall=%.3fdtk'%(time.perf_counter()-t),'median=%.3fdtk'%statistics.median(x[1] for x in rows),'max=%.3fdtk'%max(x[1] for x in rows))
+          PY
+          echo '--- SFTP upload/download 5MB temp ---'
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          head -c 5242880 /dev/urandom > /tmp/speedtest.bin
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          time printf '%s\n' 'put /tmp/speedtest.bin speedtest-tmp.bin' | $SFTP
+          time printf '%s\n' 'get speedtest-tmp.bin /tmp/speedtest-down.bin' 'rm speedtest-tmp.bin' | $SFTP
+          rm -f /tmp/apphost-key
+          sha256sum /tmp/speedtest.bin /tmp/speedtest-down.bin
+          echo SPEEDTEST_SELESAI
