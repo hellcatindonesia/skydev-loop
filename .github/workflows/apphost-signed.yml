@@ -1,0 +1,111 @@
+name: apphost-signed
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: restart / state / log-meta / health
+        required: true
+        default: restart
+        type: choice
+        options:
+          - restart
+          - state
+          - log-meta
+          - health
+      expected_version:
+        description: Versi server yang diharapkan sesudah restart
+        required: true
+        default: "288"
+permissions:
+  contents: read
+jobs:
+  signed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Endpoint signed AppHost
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+          MODE: ${{ inputs.mode }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, time
+          import deploy_ke_vps as d
+
+          mode = os.environ["MODE"]
+          expected = int(os.environ["EXPECTED_VERSION"])
+
+          def safe_state():
+              j = d.signed("/admin/api/state", b"", method="GET")
+              st = j.get("status") or {}
+              return {
+                  "version": st.get("version"),
+                  "uptimeSecs": st.get("uptimeSecs"),
+                  "online": st.get("online"),
+                  "accounts": st.get("accounts"),
+                  "publicHost": st.get("publicHost"),
+                  "port": st.get("port"),
+                  "deployEnabled": st.get("deployEnabled"),
+              }
+
+          if mode == "health":
+              h = d.health()
+              print("HEALTH", json.dumps(h, sort_keys=True))
+              assert h.get("version") == expected, h
+              assert h.get("deployEnabled") is True, h
+          elif mode == "state":
+              st = safe_state()
+              print("STATE", json.dumps(st, sort_keys=True))
+              assert st.get("version") == "v%d" % expected, st
+              assert st.get("deployEnabled") is True, st
+          elif mode == "log-meta":
+              j = d.signed("/admin/api/log?lines=5000", b"", method="GET")
+              lines = j.get("lines") or []
+              print("LOG_META", json.dumps({
+                  "ok": j.get("ok"),
+                  "server": j.get("server"),
+                  "linesReturned": len(lines),
+                  "charsReturned": sum(len(x) + 1 for x in lines),
+              }, sort_keys=True))
+          elif mode == "restart":
+              before_h = d.health()
+              before = safe_state()
+              print("SEBELUM", json.dumps({"health": before_h, "state": before}, sort_keys=True))
+              assert before_h.get("deployEnabled") is True, before_h
+              j = d.signed("/admin/api/restart", b"{}")
+              print("RESTART_RESPONSE", json.dumps(j, sort_keys=True))
+              assert j.get("ok") is True and j.get("restart") is True, j
+              deadline = time.time() + 90
+              last = None
+              while time.time() < deadline:
+                  try:
+                      h = d.health()
+                      st = safe_state()
+                      last = {"health": h, "state": st}
+                      uptime = st.get("uptimeSecs")
+                      before_uptime = before.get("uptimeSecs")
+                      reset = (
+                          isinstance(uptime, int)
+                          and isinstance(before_uptime, int)
+                          and uptime < before_uptime
+                      )
+                      if h.get("version") == expected and h.get("deployEnabled") is True and reset:
+                          print("SESUDAH", json.dumps(last, sort_keys=True))
+                          print("APPHOST_SIGNED_RESTART_OK version=%d uptime_before=%s uptime_after=%s" % (
+                              expected, before_uptime, uptime))
+                          break
+                  except Exception as e:
+                      last = {"error": repr(e)}
+                  time.sleep(2)
+              else:
+                  raise SystemExit("restart signed tidak terverifikasi: %r" % (last,))
+          else:
+              raise SystemExit("mode tidak dikenal: %s" % mode)
+          PY
