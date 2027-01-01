@@ -1,0 +1,177 @@
+name: analisis-streak-v273
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log streak calendar HUD sesudah v271 steps frame lengkap read-only
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import ast,collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from datetime import datetime,timedelta
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          def signed(path):
+              ts=str(int(time.time())); nonce=secrets.token_hex(16)
+              sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+              req=urllib.request.Request(BASE+path,method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+              return json.loads(urllib.request.urlopen(req,timeout=60).read().decode())
+          def redact(s,cap=1400):
+              s=re.sub(r"eyJ[A-Za-z0-9_.-]{20,}","<redacted-jwt>",s)
+              s=re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+","<redacted-email>",s)
+              s=re.sub(r"(?i)(password|passwd|token|secret|pin|authorization)\s*[=:]\s*\S+",r"\1=<redacted>",s)
+              s=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",s)
+              s=re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",lambda m:m.group(0)[:8],s)
+              s=re.sub(r"hex=[0-9a-fA-F]{32,}","hex=<dipotong>",s)
+              s=re.sub(r"uid=([0-9a-f]{8})[0-9a-f-]*",r"uid=\1",s)
+              s=re.sub(r"owner=([0-9a-f]{8})[0-9a-f-]*",r"owner=\1",s)
+              return s[:cap]
+          j=signed("/admin/api/log?lines=60000")
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server_field",j.get("server"),"logMode",j.get("logMode"))
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None; nonblok=[]
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+              elif ln.strip(): nonblok.append(ln)
+          def wib(t):
+              # t log = WIB-5jam, pertahankan ms
+              try:
+                  base,ms=(t[:19],t[20:23]) if len(t)>20 else (t[:19],"000")
+                  return (datetime.strptime(base,"%Y-%m-%d %H:%M:%S")+timedelta(hours=5)).strftime("%Y-%m-%d %H:%M:%S")+"."+ms
+              except Exception: return "?"
+          print("total_blocks",len(blocks))
+          if blocks: print("rentang_log",blocks[0][0],"s/d",blocks[-1][0],"WIB",wib(blocks[0][0]),"s/d",wib(blocks[-1][0]),"(WIB=log+5jam)")
+          print("kind_counter_semua",dict(collections.Counter(k for _,_,k,_ in blocks).most_common(90)))
+          # v271 deploy selesai + log dibersihkan 2027-01-01 12:11:34 WIB = 07:11:34 log.
+          AWAL="2027-01-01 07:11:00"
+          win=[b for b in blocks if b[0]>=AWAL]
+          print("jendela_sesudah_v271_mulai_log",AWAL,"WIB 2027-01-01 12:11:00 total_blocks",len(win))
+          if win: print("jendela_rentang_WIB",wib(win[0][0]),"s/d",wib(win[-1][0]))
+          print("kind_jendela",dict(collections.Counter(k for _,_,k,_ in win).most_common(90)))
+          print("=== NONBLOK_RELEVAN")
+          nb=[x for x in nonblok if re.search(r"!!|v271|backup|heal|deploy|restart",x,re.I)]
+          print("total",len(nb))
+          for x in nb: print("NONBLOK",redact(x))
+          # pid -> nick dari bulk-vars-login + hud nick
+          pid_nick={}
+          for t,n,k,body in win:
+              joined=" | ".join(body)
+              m=re.search(r"bulk-vars-login .*nick=(\S+)",joined)
+              # bulk tidak bawa pid; pasangkan ke login berikutnya ditangani di kronologi mentah
+              m2=re.search(r"pid=(\d+).*?nick='([^']+)'",joined)
+              if m2: pid_nick[m2.group(1)]=m2.group(2)
+          print("pid_nick_dari_hud",json.dumps(pid_nick))
+          KUNCI_IN=("STRKS","STRKR","STRKF","STRKFR","time","offerCap","claim","progressiveStore","login","init_pos","fetch_events","onboarding","quests")
+          KUNCI_OUT=("STRKS","STRKR","STRKF","time","offerCap","claim","progressiveStore","ds","mgt","init_pos")
+          def ringkas_sesi(joined):
+              out=[]
+              m=re.search(r"reason=(\S+)",joined)
+              if m: out.append("reason="+m.group(1))
+              for label,kunci in (("frame_in",KUNCI_IN),("frame_out",KUNCI_OUT)):
+                  mm=re.search(label+r"=(\{.*?\}) (?:frame_out|spam_dihitung)=",joined)
+                  if mm:
+                      try:
+                          d=ast.literal_eval(mm.group(1))
+                          out.append(label+"_semua="+json.dumps(d,ensure_ascii=False))
+                          out.append(label+"_total_nama="+str(len(d)))
+                      except Exception as e: out.append(label+"_parse_gagal="+repr(e)[:80])
+              for pat in (r"onboardingDone=\S+",r"steps_tail=\[[^\]]*\]",r"anomali=\d+",r"pending=\d+"):
+                  mm=re.search(pat,joined)
+                  if mm: out.append(mm.group(0))
+              return " ".join(out)
+          def tampil(k,joined,cap=1400):
+              if k=="RINGKASAN-SESI": joined=ringkas_sesi(joined)
+              return redact(joined,cap)
+          cats={
+           "LOGIN_SESI":r"tcp-connect|tcp-close|diag188-sesi|multi-sesi-v117|bulk-vars-login|auth-email-login|feather-send|RINGKASAN-SESI",
+           "HUD_V271_TAHAP":r"hud-v271|hud-v241|hud-v270|daily-streak-v107",
+           "REQ_TIME":r"req_time",
+           "STRKS_REQUEST_CLIENT":r"daily-streak-v130|daily-streak-v94|frame-in name=STRK|name=STRKS|name=STRKR|name=STRKF",
+           "OFFERCAP":r"offercap-v178|frame-in name=offerCap",
+           "CALENDAR_CLAIM_PROGRESSIVE":r"claim-v138|progressive-v138|daily-calendar|kalender|calendar",
+          }
+          for nama,pat in cats.items():
+              rx=re.compile(pat,re.I)
+              rows=[(t,k," | ".join(body)) for t,n,k,body in win if rx.search(k+" "+" | ".join(body))]
+              # LOGIN_SESI: saring multi-sesi hanya login/C-pertama, bulk hanya baris itu
+              if nama=="LOGIN_SESI":
+                  rows=[r for r in rows if not (r[1]=="multi-sesi-v117" and not re.search(r"login pid=|C-pertama pid=",r[2]))]
+                  rows=[r for r in rows if not (r[1]=="house-diag-v95" and "bulk-vars-login" not in r[2])]
+              if nama=="CALENDAR_CLAIM_PROGRESSIVE":
+                  rows=[r for r in rows if r[1] in ("claim-v138","progressive-v138","hud-v271","offercap-v178") or "daily-calendar" in r[2]]
+              print("===",nama,"total",len(rows),"per_kind",dict(collections.Counter(k for _,k,_ in rows).most_common(25)))
+              for t,k,joined in rows:
+                  print(nama,"WIB",wib(t),"log",t,k,tampil(k,joined))
+          # Kronologis gabungan streak/calendar saja (tanpa teleport/house/crazy)
+          fokus=re.compile(r"tcp-connect|tcp-close|multi-sesi-v117|bulk-vars-login|auth-email|hud-v271|hud-v241|daily-streak|offercap-v178|claim-v138|progressive-v138|RINGKASAN-SESI",re.I)
+          rows=[]
+          for t,n,k,body in win:
+              joined=" | ".join(body)
+              if not fokus.search(k+" "+joined): continue
+              if k=="multi-sesi-v117" and not re.search(r"login pid=|C-pertama pid=",joined): continue
+              if k=="house-diag-v95" and "bulk-vars-login" not in joined: continue
+              if k=="progressive-v138" and "daily-calendar" not in joined and "pass-xmas" not in joined: continue
+              rows.append((t,k,joined))
+          print("=== KRONOLOGIS_STREAK_CALENDAR total",len(rows))
+          for t,k,joined in rows:
+              print("KRONO","WIB",wib(t),"log",t,k,tampil(k,joined,900))
+          # Hitungan tegas
+          def hitung(pat,kinds=None):
+              rx=re.compile(pat,re.I); c=0; det=[]
+              for t,n,k,body in win:
+                  joined=" | ".join(body)
+                  if kinds and k not in kinds: continue
+                  if rx.search(k+" "+joined): c+=1; det.append((wib(t),k))
+              return c,det
+          for label,pat,kinds in [
+            ("hud_tahap_terkirim",r"tahap=\d+ .*push ds\+STRKS.*terkirim",("hud-v271",)),
+            ("hud_tahap_batal",r"tahap=\d+ push status batal",("hud-v271",)),
+            ("req_time_client",r"req_time pid=",("hud-v271",)),
+            ("req_time_push_strks_terkirim",r"req_time push STRKS terkirim",("hud-v271",)),
+            ("req_time_push_strks_batal_gagal",r"req_time push STRKS (batal|GAGAL)",("hud-v271",)),
+            ("strks_status_request_client",r"status count=",("daily-streak-v130",)),
+            ("strkr_collect_client",r"collect|force-reset|unfreeze",("daily-streak-v94",)),
+            ("offercap_request_client",r"store=",("offercap-v178",)),
+            ("offercap_calendar",r"store=daily-calendar-xmas-2026",("offercap-v178",)),
+            ("claim_semua",r"eid=\d+ store=",("claim-v138",)),
+            ("claim_calendar",r"store=daily-calendar-xmas-2026",("claim-v138",)),
+            ("claim_calendar_ok",r"store=daily-calendar-xmas-2026.*ok=True",("claim-v138",)),
+            ("progressive_calendar",r"store=daily-calendar-xmas-2026",("progressive-v138",)),
+            ("login_pid",r"login pid=",("multi-sesi-v117",)),
+          ]:
+              c,det=hitung(pat,kinds); print("HITUNG",label,c,json.dumps(det))
+          # Tahap per pid+nick
+          tahap=collections.defaultdict(list)
+          for t,n,k,body in win:
+              joined=" | ".join(body)
+              m=re.search(r"tahap=(\d+).*?pid=(\d+) nick='([^']+)'",joined)
+              if k=="hud-v271" and m: tahap[(m.group(2),m.group(3))].append((m.group(1),wib(t),bool(re.search(r"terkirim",joined)),re.search(r"client_request_strks=(\S+)",joined).group(1) if re.search(r"client_request_strks=(\S+)",joined) else "?",re.search(r"client_request_offercap=(\S+)",joined).group(1) if re.search(r"client_request_offercap=(\S+)",joined) else "?",re.search(r"req_time=(\S+)",joined).group(1) if re.search(r"req_time=(\S+)",joined) else "?"))
+          print("=== TAHAP_PER_PID")
+          for key in sorted(tahap): print("TAHAP_PID",key,json.dumps(tahap[key]))
+          # State akun ringkas tanpa kredensial/email/uid penuh
+          _state=signed("/admin/api/state"); s=(_state.get("status") or {})
+          print("STATE",json.dumps({k:s.get(k) for k in ("version","uptimeSecs","online","accounts","logBytes","dbBytes","deployBackups","logMode")}))
+          for x in (s.get("sessions") or []):
+              print("SESI_AKTIF",json.dumps({k:(str(x.get(k))[:8] if k=="uid" else x.get(k)) for k in ("pid","uid","joined","slot","transport","nickname")}))
+          for a in (_state.get("accounts") or []):
+              print("AKUN",json.dumps({
+                "nickname":a.get("nickname"),"online":a.get("online"),"role":a.get("role"),"level":a.get("level"),
+                "loginCount":a.get("loginCount"),"streak":a.get("streak"),"dailyStreak":a.get("dailyStreak"),
+                "calendarClaimed":a.get("calendarClaimed"),"passClaimed":a.get("passClaimed"),
+                "onboardingDone":a.get("onboardingDone"),"onboardingSteps_n":len(a.get("onboardingSteps") or []),
+                "onboardingSteps":a.get("onboardingSteps"),"roleTier":a.get("roleTier"),"ownedCount":a.get("ownedCount"),"passPoints":a.get("passPoints"),"passLevel":a.get("passLevel"),"passXpDaily":a.get("passXpDaily"),"sourceCapBuff":a.get("sourceCapBuff"),"statsCount":a.get("statsCount"),"questCollected":a.get("questCollected"),"subscription":a.get("subscription"),
+                "houseType":a.get("houseType"),"coins":a.get("coins"),"gems":a.get("gems")},ensure_ascii=False))
+          PY
