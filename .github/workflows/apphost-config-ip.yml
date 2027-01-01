@@ -1,0 +1,59 @@
+name: apphost-config-ip
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  config:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Config AppHost ke IP + tes TCP UDP allocation
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          echo '--- DNS ---'
+          getent hosts apps1.vynzzhost.com || echo 'com tidak resolve'
+          getent hosts apps1.vynzzhost.cloud || echo 'cloud tidak resolve'
+          echo '--- health com/cloud/IP ---'
+          curl -sS -m 10 -w '\ncom HTTP %{http_code}\n' http://apps1.vynzzhost.com:15525/health || true
+          curl -sS -m 10 -w '\ncloud HTTP %{http_code}\n' http://apps1.vynzzhost.cloud:15525/health || true
+          curl -sS -m 10 -w '\nIP HTTP %{http_code}\n' http://45.13.237.169:15525/health || true
+          echo '--- TCP mentah port game (bukan HTTP) ---'
+          timeout 8 bash -c 'exec 3<>/dev/tcp/45.13.237.169/15525 && echo TCP_15525_TERBUKA' || echo TCP_15525_GAGAL
+          echo '--- UDP port sama ---'
+          python3 - <<'PY'
+          import socket
+          u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);u.settimeout(3);u.connect(('45.13.237.169',15525));u.send(b'\x00'*18)
+          try: print('UDP recv',u.recv(64))
+          except ConnectionRefusedError: print('UDP ICMP port-unreachable: TIDAK listening')
+          except socket.timeout: print('UDP timeout tanpa ICMP: kemungkinan listening, dummy diabaikan')
+          PY
+          echo '--- allocation tanpa auth (bukti route HTTP hidup) ---'
+          curl -sS -m 10 -w '\nallocation HTTP %{http_code}\n' -X POST http://45.13.237.169:15525/v1/lobby/allocations -H 'Content-Type: application/json' -d '{}' || true
+          set -e
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          printf '%s\n' 'get vps-config.json /tmp/vps-config.json' 'get log-terakhir.txt /tmp/log-terakhir.txt' | $SFTP
+          cp /tmp/vps-config.json /tmp/vps-config-backup-cloud.json
+          python3 - <<'PY'
+          import json
+          p='/tmp/vps-config.json';c=json.load(open(p))
+          print('sebelum publicHost=',c.get('publicHost'),'publicBaseUrl=',c.get('publicBaseUrl'),'singlePort=',c.get('singlePort'),'bind=',c.get('bind'))
+          c['publicHost']='45.13.237.169';c['publicBaseUrl']='http://45.13.237.169:15525'
+          json.dump(c,open(p,'w'),indent=1)
+          print('sesudah publicHost=',c['publicHost'],'publicBaseUrl=',c['publicBaseUrl'])
+          PY
+          printf '%s\n' 'put /tmp/vps-config-backup-cloud.json vps-config-backup-cloud.json' 'put /tmp/vps-config.json vps-config.json' 'get vps-config.json /tmp/vps-config-verify.json' | $SFTP
+          rm -f /tmp/apphost-key
+          cmp /tmp/vps-config.json /tmp/vps-config-verify.json && echo CONFIG_IP_OK
+          echo '--- log: supabase/error/login terakhir ---'
+          grep -inE 'supabase|error|traceback|login|auth|allocation|session' /tmp/log-terakhir.txt | tail -n 40 || true
+          echo 'CATATAN: Restart Console agar config IP aktif'
