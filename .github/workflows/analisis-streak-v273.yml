@@ -56,7 +56,7 @@ jobs:
           if blocks: print("rentang_log",blocks[0][0],"s/d",blocks[-1][0],"WIB",wib(blocks[0][0]),"s/d",wib(blocks[-1][0]),"(WIB=log+5jam)")
           print("kind_counter_semua",dict(collections.Counter(k for _,_,k,_ in blocks).most_common(90)))
           # v271 deploy selesai + log dibersihkan 2027-01-01 12:11:34 WIB = 07:11:34 log.
-          AWAL="2027-01-01 07:11:00"
+          AWAL="2027-01-01 08:44:00"
           win=[b for b in blocks if b[0]>=AWAL]
           print("jendela_sesudah_v271_mulai_log",AWAL,"WIB 2027-01-01 12:11:00 total_blocks",len(win))
           if win: print("jendela_rentang_WIB",wib(win[0][0]),"s/d",wib(win[-1][0]))
@@ -128,6 +128,9 @@ jobs:
           print("=== KRONOLOGIS_STREAK_CALENDAR total",len(rows))
           for t,k,joined in rows:
               print("KRONO","WIB",wib(t),"log",t,k,tampil(k,joined,900))
+          print("=== SEMUA_BLOK_JENDELA")
+          for t,n,k,body in win:
+              print("BLOK","WIB",wib(t),k,redact(" | ".join(body),700))
           # Hitungan tegas
           def hitung(pat,kinds=None):
               rx=re.compile(pat,re.I); c=0; det=[]
