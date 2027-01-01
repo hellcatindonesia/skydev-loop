@@ -1,0 +1,21 @@
+name: analisis-direct-v284
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cek:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Health edge dan direct node
+        run: |
+          for url in \
+            https://skydev.apps.bot-hosting.cloud/health \
+            http://fi14.bot-hosting.cloud:26006/health \
+            http://157.180.7.55:26006/health; do
+            echo "URL $url"
+            curl -sS --connect-timeout 5 --max-time 12 -w '\nHTTP:%{http_code} time:%{time_total}\n' "$url" | head -c 500 || true
+            echo
+          done
