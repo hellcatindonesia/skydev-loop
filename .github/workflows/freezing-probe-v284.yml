@@ -1,0 +1,23 @@
+name: DIAG Freezing Fun Probe v284 (akun tes)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q curl_cffi urllib3
+      - name: Probe Freezing Fun server asli v284 tanpa collect reward
+        env:
+          PROBE_EMAIL: ${{ secrets.PROBE_V284_EMAIL }}
+          PROBE_PASSWORD: ${{ secrets.PROBE_V284_PASSWORD }}
+        run: python -u freezing_probe_v284.py
