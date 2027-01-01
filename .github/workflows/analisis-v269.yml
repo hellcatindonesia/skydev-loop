@@ -1,0 +1,120 @@
+name: analisis-v269
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log analisis teleport rumah sesudah Crazy Run v268 + segment/doors read-only
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from datetime import datetime,timedelta
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          def signed(path):
+              ts=str(int(time.time())); nonce=secrets.token_hex(16)
+              sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+              req=urllib.request.Request(BASE+path,method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+              return json.loads(urllib.request.urlopen(req,timeout=60).read().decode())
+          def redact(s):
+              s=re.sub(r"eyJ[A-Za-z0-9_.-]{20,}","<redacted-jwt>",s)
+              s=re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+","<redacted-email>",s)
+              s=re.sub(r"(?i)(password|passwd|token|secret|pin)\s*[=:]\s*\S+",r"\1=<redacted>",s)
+              s=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",s)
+              s=re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",lambda m:m.group(0)[:8],s)
+              s=re.sub(r"hex=[0-9a-fA-F]{64,}","hex=<dipotong>",s)
+              return s[:1400]
+          j=signed("/admin/api/log?lines=60000")
+          lines=j.get("lines") or []
+          print("total_lines",len(lines),"server_field",j.get("server"),"logMode",j.get("logMode"))
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),int(m.group(3)),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[3].append(ln)
+          def wib(t):
+              try: return (datetime.strptime(t[:19],"%Y-%m-%d %H:%M:%S")+timedelta(hours=5)).strftime("%H:%M:%S")
+              except Exception: return "?"
+          print("total_blocks",len(blocks))
+          if blocks: print("rentang_log",blocks[0][0],"s/d",blocks[-1][0],"WIB",wib(blocks[0][0]),"s/d",wib(blocks[-1][0]),"(WIB=log+5jam)")
+          print("kind_counter",dict(collections.Counter(k for _,_,k,_ in blocks).most_common(60)))
+          # Jendela fokus: sesudah v268 deploy ~10:58 WIB = 05:58 log.
+          # Ambil mulai 05:53 log (10:53 WIB) agar konteks pra-deploy terlihat.
+          AWAL="2027-01-01 05:53:00"
+          win=[b for b in blocks if b[0]>=AWAL]
+          print("jendela_fokus_mulai_log",AWAL,"WIB 10:53:00 total_blocks",len(win))
+          print("kind_jendela",dict(collections.Counter(k for _,_,k,_ in win).most_common(60)))
+          cats={
+           "ALLOCATION":r"allocation-v268|allocation-v257|/lobby/(activity/)?allocation|dest=|droom=|pending_match|pending_alloc",
+           "MATCHMAKING_MINIGAME":r"matchmaking-v2\d\d|minigame-v26[0-9]|crazy-run|crazy_run|arcade-v165",
+           "SESI_LOGIN_ROOM":r"tcp-connect|diag188-sesi|multi-sesi|leave-v164|RINGKASAN-SESI|login|joined|room=|disconnect|reconnect|session|sesi",
+           "INITPOS":r"init_pos|fetch_events|ON_LOGIN|JoinedRoom|SendDeviceId",
+           "RUMAH_TELEPORT":r"house-v\d+|house-diag|teleport|destination|private|owner_dikirim|/house|home|getall|visit owner",
+           "SEGMENT_DOORS":r"segment|doors|doorId|crazy-run state|crazy-run door",
+           "ERROR":r"error|gagal|failed|exception|traceback|timeout|invalid|denied|forbidden|DITOLAK|GAGAL",
+          }
+          spam=re.compile(r"^(pet-data|katalog-|DIAG-quest|quest-trigger|config-portal|offercap|pet-req|pet-details|egg-details|page-pet|progressive|passxp|hud-|posisi-)",re.I)
+          for nama,pat in cats.items():
+              rx=re.compile(pat,re.I)
+              rows=[(t,k," | ".join(body)) for t,n,k,body in win
+                    if not spam.match(k) and rx.search(k+" "+" | ".join(body))]
+              print("===",nama,"total_blocks_jendela",len(rows),"per_kind",dict(collections.Counter(k for _,k,_ in rows).most_common(20)))
+              for t,k,joined in rows:
+                  print(nama,"WIB",wib(t),"log",t,k,redact(joined))
+          # Segment/doors: ringkas per match dari state log
+          print("=== SEGMENT_DOORS_RINGKAS")
+          segrows=[]
+          for t,n,k,body in blocks:
+              joined=" | ".join(body)
+              m=re.search(r"crazy-run state game=(\S+) gameState=(\d+) params segment=(\([^)]*\)) doors=(\d+)",joined)
+              if m: segrows.append((t,m.group(1),m.group(2),m.group(3),m.group(4)))
+          print("state_total_semua_log",len(segrows),"segment_unik",dict(collections.Counter(x[3] for x in segrows)),"doors_unik",dict(collections.Counter(x[4] for x in segrows)))
+          for x in segrows[-40:]: print("STATE_CR","WIB",wib(x[0]),"log",x[0],"game",x[1],"gameState",x[2],"segment",x[3],"doors",x[4])
+          doorrows=[]
+          for t,n,k,body in blocks:
+              joined=" | ".join(body)
+              m=re.search(r"crazy-run door game=(\S+) doorId=(\d+)",joined)
+              if m: doorrows.append((t,m.group(1),int(m.group(2))))
+          print("door_event_total",len(doorrows))
+          pergame={}
+          for t,g,d in doorrows: pergame.setdefault(g,[]).append((wib(t),d))
+          for g,v in list(pergame.items())[-15:]: print("DOORS_GAME",g,"n",len(v),"urutan",v)
+          # Kronologis gabungan jendela fokus, tanpa spam posisi/pet/katalog
+          fokus=re.compile(r"allocation|matchmaking|minigame|crazy|tcp-connect|diag188-sesi|multi-sesi|leave|house|init_pos|JoinedRoom|login|room|teleport|destination|private|arcade|fetch_events|ON_LOGIN|resp |deploy|version|restart|start",re.I)
+          rows=[(t,k," | ".join(body)) for t,n,k,body in win
+                if not spam.match(k) and fokus.search(k+" "+" | ".join(body))]
+          print("=== FOKUS_KRONOLOGIS_JENDELA total",len(rows))
+          for t,k,joined in rows:
+              print("FOKUS","WIB",wib(t),"log",t,k,redact(joined))
+          # HTTP resp jendela + sesudah finish terakhir
+          hp=[]
+          for t,n,k,body in win:
+              joined=" ".join(body)
+              m=re.search(r"resp (\w+) (\S+) -> status=(\d+)",joined)
+              if m: hp.append((t,m.group(1),m.group(2),int(m.group(3))))
+          print("=== HTTP_RESP_JENDELA total",len(hp))
+          print("path_counter",dict(collections.Counter(x[2] for x in hp).most_common(50)))
+          for x in hp: print("HTTP","WIB",wib(x[0]),"log",x[0],x[1],x[2],x[3])
+          # Semua blok jendela non-spam (bukti ada/tidak request lain)
+          print("=== SEMUA_BLOK_JENDELA_NONSPAM")
+          for t,n,k,body in win:
+              if not spam.match(k):
+                  print("JENDELA","WIB",wib(t),"log",t,k,redact(" | ".join(body)))
+          _state=signed("/admin/api/state"); s=(_state.get("status") or {})
+          print("STATE",json.dumps({k:s.get(k) for k in ("version","uptimeSecs","online","accounts","logBytes","dbBytes","deployBackups")}))
+          for x in (s.get("sessions") or []):
+              print("SESI_AKTIF",json.dumps({k:(str(x.get(k))[:8] if k=="uid" else x.get(k)) for k in ("pid","uid","joined","slot","transport","nickname","room")}))
+          for a in (_state.get("accounts") or []):
+              print("AKUN",json.dumps({k:a.get(k) for k in ("nickname","online","role","level","loginCount")}))
+          PY
