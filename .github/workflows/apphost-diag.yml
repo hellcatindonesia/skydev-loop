@@ -1,0 +1,32 @@
+name: apphost-diag
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Diag AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'ls -la' 'ls -la .local' 'ls -la .pylibs' 'get log-terakhir.txt /tmp/log-terakhir.txt' 'get start.sh /tmp/start.sh.remote' 'get bot.py /tmp/bot.py.remote' 'get requirements.txt /tmp/requirements.remote' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com || true
+          rm -f /tmp/apphost-key
+          echo '--- start.sh remote ---'; cat /tmp/start.sh.remote 2>/dev/null || echo '(tidak ada)'
+          echo '--- bot.py remote ---'; cat /tmp/bot.py.remote 2>/dev/null || echo '(tidak ada)'
+          echo '--- requirements remote ---'; cat /tmp/requirements.remote 2>/dev/null || echo '(tidak ada)'
+          echo '--- log-terakhir tail ---'
+          if [ -f /tmp/log-terakhir.txt ]; then wc -c /tmp/log-terakhir.txt; tail -c 6000 /tmp/log-terakhir.txt; else echo '(log-terakhir.txt tidak ada = main.py belum pernah jalan)'; fi
+          echo '--- health AppHost ---'
+          curl -sS -m 8 -i http://apps1.vynzzhost.com:15525/health || true
+          echo DIAG_SELESAI
