@@ -1,0 +1,25 @@
+name: apphost-genkey
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  genkey:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Buat passphrase migrasi terenkripsi
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          openssl rand -hex 32 > /tmp/pass.txt
+          openssl enc -aes-256-cbc -pbkdf2 -in /tmp/pass.txt -out /tmp/pass-deploy.enc -pass env:PKXD_DEPLOY_KEY
+          openssl cms -encrypt -binary -in /tmp/pass.txt -outform DER -out /tmp/pass-cms.der deploy/backup-recipient.pem
+          echo "PASS_DEPLOY_ENC_B64=$(base64 -w0 /tmp/pass-deploy.enc)"
+          echo "PASS_CMS_B64=$(base64 -w0 /tmp/pass-cms.der)"
+          rm -f /tmp/pass.txt /tmp/pass-deploy.enc /tmp/pass-cms.der
