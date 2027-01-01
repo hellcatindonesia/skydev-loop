@@ -1,0 +1,36 @@
+name: apphost-fix-python3
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Upload fix python3 ke AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          cd deploy/fix-python3
+          sha256sum bot.py start.sh requirements.txt
+          printf '%s\n' 'put bot.py' 'put start.sh' 'put requirements.txt' 'chmod 755 start.sh' 'chmod 755 bot.py' 'ls -la' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get bot.py' 'get start.sh' 'get requirements.txt' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          rm -f /tmp/apphost-key
+          sha256sum bot.py start.sh requirements.txt
+          grep -q 'execv' bot.py && grep -q 'python3 -u bot.py' start.sh
+          echo FIX_PYTHON3_UPLOAD_OK
+          for i in $(seq 1 9); do
+            if curl -fsS --max-time 5 http://apps1.vynzzhost.com:15525/health; then echo; echo APPHOST_HEALTH_OK; curl -fsS -o /dev/null -w 'admin %{http_code} %{size_download}\n' --max-time 5 http://apps1.vynzzhost.com:15525/admin; exit 0; fi
+            sleep 10
+          done
+          echo APPHOST_PERLU_START_ULANG
