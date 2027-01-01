@@ -1,0 +1,32 @@
+name: apphost-upload-v285
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Upload staging zip v285 ke AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/pass-deploy.enc -out /tmp/pass.txt -pass env:PKXD_DEPLOY_KEY
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/pkxd-apphost-upload-v285.zip.enc -out /tmp/pkxd-apphost-upload-v285.zip -pass file:/tmp/pass.txt
+          rm -f /tmp/pass.txt
+          echo "79674ff6473e4057e5b3b56d0a3776f3ebe33372f884229d53ce2736fddbc2ec  /tmp/pkxd-apphost-upload-v285.zip" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/apphost-known-hosts 2>/dev/null
+          ssh-keygen -lf /tmp/apphost-known-hosts
+          printf 'put /tmp/pkxd-apphost-upload-v285.zip pkxd-apphost-upload-v285.zip\nls -la\nget pkxd-apphost-upload-v285.zip /tmp/cek-kembali.zip\n' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/apphost-known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          echo "79674ff6473e4057e5b3b56d0a3776f3ebe33372f884229d53ce2736fddbc2ec  /tmp/cek-kembali.zip" | sha256sum -c -
+          ls -la /tmp/pkxd-apphost-upload-v285.zip /tmp/cek-kembali.zip
+          rm -f /tmp/apphost-key /tmp/pkxd-apphost-upload-v285.zip /tmp/cek-kembali.zip
+          echo "UPLOAD_V285_OK"
