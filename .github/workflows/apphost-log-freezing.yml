@@ -1,0 +1,30 @@
+name: apphost-log-freezing
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  log:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ambil log AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'ls -la' 'get log-terakhir.txt /tmp/log-terakhir.txt' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com || true
+          rm -f /tmp/apphost-key
+          echo '--- ukuran log ---'; wc -c /tmp/log-terakhir.txt 2>/dev/null || echo '(tidak ada)'
+          echo '--- baris freezing/shooter/matchmaking/lobby/allocation ---'
+          grep -inE 'freezing|shooter|matchmaking|match_found|start_match|lobby|allocation|mgt|init_pos|joined|leave|disconnect|error|traceback|exception' /tmp/log-terakhir.txt 2>/dev/null | tail -n 250 || true
+          echo '--- tail log 12000 byte ---'
+          tail -c 12000 /tmp/log-terakhir.txt 2>/dev/null || true
+          echo LOG_FREEZING_SELESAI
