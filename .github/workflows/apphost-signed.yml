@@ -15,7 +15,7 @@ on:
       expected_version:
         description: Versi server yang diharapkan sesudah restart
         required: true
-        default: "288"
+        default: "289"
 permissions:
   contents: read
 jobs:
