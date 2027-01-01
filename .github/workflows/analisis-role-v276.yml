@@ -1,0 +1,82 @@
+name: analisis-role-v276
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log role Influencer tampil Subscription read-only
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,hmac,json,os,re,secrets,time,urllib.request
+          from datetime import datetime,timedelta
+          BASE=os.environ["PKXD_VPS_URL"].rstrip("/"); KEY=os.environ["PKXD_DEPLOY_KEY"]
+          def signed(path):
+              ts=str(int(time.time())); nonce=secrets.token_hex(16)
+              sig=hmac.new(KEY.encode(),("%s.%s."%(ts,nonce)).encode(),hashlib.sha256).hexdigest()
+              req=urllib.request.Request(BASE+path,method="GET",headers={"X-PKXD-Admin":"1","X-Deploy-Timestamp":ts,"X-Deploy-Nonce":nonce,"X-Deploy-Signature":sig})
+              return json.loads(urllib.request.urlopen(req,timeout=60).read().decode())
+          def redact(s,cap=1600):
+              s=re.sub(r"eyJ[A-Za-z0-9_.-]{20,}","<redacted-jwt>",s)
+              s=re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+","<redacted-email>",s)
+              s=re.sub(r"(?i)(password|passwd|token|secret|pin|authorization)\s*[=:]\s*\S+",r"\1=<redacted>",s)
+              s=re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b","<ip>",s)
+              s=re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",lambda m:m.group(0)[:8],s)
+              s=re.sub(r"hex=[0-9a-fA-F]{32,}","hex=<dipotong>",s)
+              return s[:cap]
+          j=signed("/admin/api/log?lines=60000"); lines=j.get("lines") or []
+          hdr=re.compile(r"^===== \[(\S+ \S+) \+(\d+)ms\] #(\d+) (\S+) =====$")
+          blocks=[]; cur=None
+          for ln in lines:
+              m=hdr.match(ln)
+              if m: cur=[m.group(1),m.group(4),[]]; blocks.append(cur)
+              elif cur is not None and ln.strip(): cur[2].append(ln)
+          def wib(t):
+              # waktu log = UTC+2 (pola v276: WIB = log + 5 jam)
+              try:
+                  base,ms=(t[:19],t[20:23]) if len(t)>20 else (t[:19],"000")
+                  return (datetime.strptime(base,"%Y-%m-%d %H:%M:%S")+timedelta(hours=5)).strftime("%Y-%m-%d %H:%M:%S")+"."+ms
+              except Exception: return "?"
+          print("total_lines",len(lines),"total_blocks",len(blocks),"server",j.get("server"))
+          if blocks: print("rentang_WIB",wib(blocks[0][0]),"s/d",wib(blocks[-1][0]),"rentang_log",blocks[0][0],"s/d",blocks[-1][0])
+          # jendela >=2027-01-01 08:20 UTC = 15:20 WIB = 10:20 waktu log (UTC+2)
+          win=[b for b in blocks if b[0]>="2027-01-01 10:20:00"]
+          print("jendela_mulai_WIB 2027-01-01 15:20:00 log>=2027-01-01 10:20:00")
+          print("jendela_blocks",len(win),"kind",dict(collections.Counter(k for _,k,_ in win).most_common(100)))
+          pat=re.compile(r"role|streak|subscription|login|panel|STRKS|calendar|nama-v|pass-v|admin|bulk|refresh|repaint|set_role|multi-sesi|join|spawn|hud-v|offercap|progressive|claim",re.I)
+          rows=[]; semua=[]
+          for t,k,body in win:
+              joined=" | ".join(body)
+              semua.append((t,k,joined))
+              if not pat.search(k+" "+joined): continue
+              if k=="RINGKASAN-SESI":
+                  keep=[]
+                  for key in ("STRKS","subscription","time","offerCap","progressiveStore","claim","daily-calendar"):
+                      m=re.search(r"'"+key+r"': (\d+)",joined)
+                      if m: keep.append(key+"="+m.group(1))
+                  joined=" ".join(keep)+" "+(re.search(r"reason=\S+",joined).group(0) if re.search(r"reason=\S+",joined) else "")
+              if "katalog" in k and not re.search(r"role|subscription|calendar|STRKS",joined,re.I): continue
+              rows.append((t,k,joined))
+          print("=== KRONOLOGIS_ROLE total",len(rows))
+          for t,k,joined in rows:
+              print("KRONO","WIB",wib(t),"log",t,k,redact(joined,1600))
+          print("=== SEMUA_BLOK_JENDELA total",len(semua))
+          for t,k,joined in semua:
+              print("BLOK","WIB",wib(t),k,redact(joined,700))
+          st=signed("/admin/api/state"); s=st.get("status") or {}
+          print("STATE",json.dumps({k:s.get(k) for k in ("version","uptimeSecs","online","accounts","logBytes","dbBytes")}))
+          for x in (s.get("sessions") or []):
+              print("SESI",json.dumps({k:(str(x.get(k))[:8] if k=="uid" else x.get(k)) for k in ("pid","uid","joined","slot","transport","nickname","room")}))
+          for a in (st.get("accounts") or []):
+              print("AKUN",json.dumps({k:a.get(k) for k in ("nickname","online","role","roleTier","level","loginCount","streak","dailyStreak","calendarClaimed","passLevel","passPoints","passClaimed","onboardingDone","subscription","houseType")},ensure_ascii=False))
+          PY
