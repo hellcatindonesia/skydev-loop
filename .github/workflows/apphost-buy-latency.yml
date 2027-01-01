@@ -1,0 +1,48 @@
+name: apphost-buy-latency
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log pembelian dan latency AppHost
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'get log-terakhir.txt /tmp/log-terakhir.txt' 'ls -la' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com || true
+          rm -f /tmp/apphost-key
+          echo '--- baris log 4360-4490 ---'
+          sed -n '4360,4490p' /tmp/log-terakhir.txt | cut -c1-700
+          echo '--- statistik latency log ---'
+          python3 - <<'PY'
+          import re,statistics
+          from collections import Counter
+          s=open('/tmp/log-terakhir.txt',errors='replace').read()
+          def stats(label,vals,unit):
+              if not vals: print(label,'tidak ada'); return
+              v=sorted(vals); print(label,'n=%d median=%.3f%s p90=%.3f%s max=%.3f%s'%(len(v),statistics.median(v),unit,v[max(0,int(.9*len(v))-1)],unit,v[-1],unit))
+          stats('HTTP durasi',[float(x)/1000 for x in re.findall(r'durasi_ms=(\d+)',s)],'dtk')
+          stats('katalog ambil',[float(x) for x in re.findall(r'/product-store/[^ ]+ -> 200 .*?ambil=([0-9.]+)dtk',s)],'dtk')
+          stats('gambar/atlas ambil',[float(x) for x in re.findall(r'/(?:sprite-atlas|store-images|images)/[^ ]+ -> 200 .*?ambil=([0-9.]+)dtk',s)],'dtk')
+          paths=re.findall(r'req (?:GET|HEAD) (/[^ ]+)',s)
+          print('request HTTP tercatat',len(paths))
+          print('product-store',sum('/product-store/' in x for x in paths),'sprite-atlas',sum('/sprite-atlas/' in x for x in paths),'store-trees',sum('/store-trees/' in x for x in paths))
+          print('status HTTP',Counter(re.findall(r'-> status=(\d+)',s)).most_common())
+          print('anomali tidak terjawab',s.count('request TIDAK TERJAWAB'))
+          for pat in ['buy-offer','buy-v191','buy-iap-v180','buy-v248','buy-offer-v246','katalog-v252','gambar-v244']:
+              print(pat,s.count(pat))
+          PY
+          echo '--- health latency dari runner ---'
+          for i in 1 2 3 4 5; do curl -s -o /dev/null -m 15 -w '%{http_code} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total}\n' http://45.13.237.169:15525/health; done
+          echo BUY_LATENCY_SELESAI
