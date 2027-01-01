@@ -143,6 +143,8 @@ jobs:
         run: |
           python3 deploy_ke_vps.py health
           python3 deploy_ke_vps.py restart
+          sleep 6
+          for i in $(seq 1 15); do python3 deploy_ke_vps.py health && break; sleep 2; done
           python3 deploy_ke_vps.py deploy main.py
       - name: Tunggu prewarm lalu bersihkan log + verifikasi health
         env:
