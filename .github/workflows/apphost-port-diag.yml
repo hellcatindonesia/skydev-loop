@@ -1,0 +1,67 @@
+name: apphost-port-diag
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Diag port allocation bind env AppHost
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          date -u '+UTC %F %T'
+          echo '--- DNS ---'
+          getent ahostsv4 apps1.vynzzhost.com || echo 'com tidak resolve'
+          getent ahostsv4 apps1.vynzzhost.cloud || echo 'cloud tidak resolve'
+          echo '--- health external IP/com/cloud ---'
+          for u in http://45.13.237.169:15525/health http://apps1.vynzzhost.com:15525/health http://apps1.vynzzhost.cloud:15525/health; do
+            echo "$u"; curl -sS -m 10 -w '\nHTTP %{http_code} remote %{remote_ip}:%{remote_port} time %{time_total}\n' "$u" || true
+          done
+          echo '--- TCP raw external ---'
+          timeout 8 bash -c 'exec 3<>/dev/tcp/45.13.237.169/15525 && echo TCP_IP_15525_TERBUKA' || echo TCP_IP_15525_GAGAL
+          timeout 8 bash -c 'exec 3<>/dev/tcp/apps1.vynzzhost.com/15525 && echo TCP_COM_15525_TERBUKA' || echo TCP_COM_15525_GAGAL
+          echo '--- UDP external ---'
+          python3 - <<'PY'
+          import socket
+          u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);u.settimeout(3);u.connect(('45.13.237.169',15525));u.send(b'\x00'*18)
+          try: print('UDP recv',u.recv(64))
+          except ConnectionRefusedError: print('UDP ICMP port-unreachable')
+          except socket.timeout: print('UDP timeout tanpa ICMP')
+          PY
+          echo '--- allocation + auth dummy external ---'
+          curl -sS -m 10 -w '\nallocation HTTP %{http_code} time %{time_total}\n' -X POST http://45.13.237.169:15525/v1/lobby/allocations -H 'Content-Type: application/json' -d '{}' || true
+          curl -sS -m 10 -w '\nauth HTTP %{http_code} time %{time_total}\n' -X POST http://45.13.237.169:15525/v1/auth/sessions -H 'Content-Type: application/json' -d '{"credentials":{"type":"EMAIL","email":"diag-tidak-ada@example.invalid","password":"salah"}}' || true
+          set -e
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          printf '%s\n' 'ls -la' 'get vps-config.json /tmp/vps-config.json' 'get log-terakhir.txt /tmp/log-terakhir.txt' 'get start.sh /tmp/start.sh.remote' 'get bot.py /tmp/bot.py.remote' 'get requirements.txt /tmp/requirements.remote' | $SFTP
+          rm -f /tmp/apphost-key
+          echo '--- config non-secret ---'
+          python3 - <<'PY'
+          import json
+          c=json.load(open('/tmp/vps-config.json'))
+          print('keys=',sorted(c.keys()))
+          for k in ['vps','bind','singlePort','publicHost','publicBaseUrl','httpPort','tcpPort','udpPort']:
+              print(k,'=',c.get(k))
+          PY
+          echo '--- start.sh ---'; cat /tmp/start.sh.remote
+          echo '--- bot.py ---'; cat /tmp/bot.py.remote
+          echo '--- requirements ---'; cat /tmp/requirements.remote
+          echo '--- log ukuran + startup/bind/port/env ---'
+          wc -c /tmp/log-terakhir.txt
+          grep -inE 'banner|public_host|single_port|bind|listening|udp|python|pillow|supabase|error|traceback|exception' /tmp/log-terakhir.txt | tail -n 120 || true
+          echo '--- log login/auth/allocation/http/tcp/session ---'
+          grep -inE 'login|auth|allocation|session|identity|anonymous|email|init_pos|joined|tcp|http|account_not_found|diag-tidak-ada' /tmp/log-terakhir.txt | tail -n 200 || true
+          echo '--- tail log 20000 byte ---'
+          tail -c 20000 /tmp/log-terakhir.txt
+          echo PORT_DIAG_SELESAI
