@@ -29,7 +29,7 @@ jobs:
           import json
           cfg=json.load(open('vps-config.json'))
           assert cfg.get('publicHost')=='45.13.237.169', cfg.get('publicHost')
-          assert int(cfg.get('port') or 0)==15525, cfg.get('port')
+          assert int(cfg.get('singlePort') or 0)==15525, cfg.get('singlePort')
           cfg['matchHost']='apps1.vynzzhost.com'
           json.dump(cfg,open('vps-config-new.json','w'),separators=(',',':'))
           print('CONFIG_V288_OK matchHost=apps1.vynzzhost.com publicHost tetap IP port 15525')
@@ -51,7 +51,7 @@ jobs:
           cfg=json.load(open('vps-config.json'))
           assert cfg.get('publicHost')=='45.13.237.169'
           assert cfg.get('matchHost')=='apps1.vynzzhost.com'
-          assert int(cfg.get('port') or 0)==15525
+          assert int(cfg.get('singlePort') or 0)==15525
           print('VERIFY_V288_OK main hash sama, config matchHost terpasang')
           PY
           echo APPHOST_V288_UPLOAD_OK
