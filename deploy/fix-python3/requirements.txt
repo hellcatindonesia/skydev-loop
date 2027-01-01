@@ -1,0 +1,3 @@
+# Sengaja kosong: main.py stdlib only, Pillow dipasang main.py
+# sendiri (wheel ke .pylibs) di background. pip di image ini
+# menunjuk Python 2.7, jadi memasang Pillow dari sini salah target.
