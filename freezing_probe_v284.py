@@ -95,7 +95,7 @@ async def main():
     await asyncio.sleep(2)
     for r in drain('M',t1,'EV_MATCH'):
      d=H.parse_pb(bytes.fromhex(r['hex']))
-     eid=int(d.get(1,[0])[0]) if d.get(1) else 0
+     eid=int(d.get(1,[0])[0]) if r['event']=='shooter' and d.get(1) and isinstance(d[1][0],int) else 0
      if r['event']=='shooter' and eid==2: started=True
      if r['event']=='shooter' and eid==5: finish=True
     if finish: break
