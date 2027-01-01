@@ -4,7 +4,7 @@ on:
     inputs:
       expected_sha256:
         description: "sha256 main.py v264"
-        default: "6c0581c5aa45bd9d44ead19df764b2608bd5fc1942266c1fe8b621dcb108a96c"
+        default: "d44a34652ce8dd8d00ec56e6270edb44c228678bfc1287d3861820ad27370caf"
         required: true
 permissions:
   contents: read
