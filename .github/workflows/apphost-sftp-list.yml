@@ -22,5 +22,5 @@ jobs:
           ssh-keyscan -p 2022 -t ed25519,rsa,ecdsa apps1.vynzzhost.com > /tmp/apphost-known-hosts 2>/tmp/keyscan.err || true
           cat /tmp/keyscan.err
           ssh-keygen -lf /tmp/apphost-known-hosts || true
-          printf 'pwd\nls -la\n' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/apphost-known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          printf 'pwd\nls -la\n' | sftp -v -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/apphost-known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
           rm -f /tmp/apphost-key
