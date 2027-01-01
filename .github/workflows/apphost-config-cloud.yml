@@ -1,0 +1,48 @@
+name: apphost-config-cloud
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  config:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ubah host config AppHost ke .cloud via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          printf '%s\n' 'get vps-config.json /tmp/vps-config.json' | $SFTP
+          cp /tmp/vps-config.json /tmp/vps-config-backup-com.json
+          python3 - <<'PY'
+          import json
+          p='/tmp/vps-config.json'
+          c=json.load(open(p))
+          print('sebelum publicHost=',c.get('publicHost'),'publicBaseUrl=',c.get('publicBaseUrl'),'singlePort=',c.get('singlePort'))
+          c['publicHost']='apps1.vynzzhost.cloud'
+          c['publicBaseUrl']='http://apps1.vynzzhost.cloud:15525'
+          json.dump(c,open(p,'w'),indent=1)
+          print('sesudah publicHost=',c['publicHost'],'publicBaseUrl=',c['publicBaseUrl'])
+          PY
+          printf '%s\n' 'put /tmp/vps-config-backup-com.json vps-config-backup-com.json' 'put /tmp/vps-config.json vps-config.json' 'get vps-config.json /tmp/vps-config-verify.json' | $SFTP
+          rm -f /tmp/apphost-key
+          python3 - <<'PY'
+          import json,hashlib
+          a=open('/tmp/vps-config.json','rb').read(); b=open('/tmp/vps-config-verify.json','rb').read()
+          assert a==b, 'hash beda'
+          c=json.loads(b)
+          assert c['publicHost']=='apps1.vynzzhost.cloud'
+          assert c['publicBaseUrl']=='http://apps1.vynzzhost.cloud:15525'
+          print('CONFIG_CLOUD_OK sha256',hashlib.sha256(b).hexdigest(),'byte',len(b))
+          PY
+          curl -sS -m 15 http://apps1.vynzzhost.com:15525/health; echo
+          echo 'CATATAN: proses lama masih config .com sampai Restart di Console'
