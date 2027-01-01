@@ -1,52 +1,60 @@
 name: apphost-deploy-v288
-on: {workflow_dispatch: {}}
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Deploy v288 match host alias
+        with:
+          persist-credentials: false
+      - name: Patch main AppHost v287 ke v288 via SFTP
         env:
           PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s' "$PKXD_DEPLOY_KEY" | base64 -d > ~/.ssh/id_apphost
-          chmod 600 ~/.ssh/id_apphost
-          SFTP="sftp -i ~/.ssh/id_apphost -P 2022 -o StrictHostKeyChecking=accept-new -o BatchMode=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
-          echo get main.py v288-main-live.py | $SFTP
-          echo get vps-config.json v288-config-live.json | $SFTP
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/work && cd /tmp/work
+          printf '%s\n' 'get main.py main.py' 'get main.py main-v287-backup.py' 'get vps-config.json vps-config.json' | $SFTP
+          sha256sum main.py
+          grep -q 'SERVER_VERSION=287' main.py
           python3 - <<'PY'
-          import ast,json
-          s=open('v288-main-live.py',encoding='utf-8').read()
-          assert 'SERVER_VERSION=287' in s, 'live bukan v287'
-          cfg=json.load(open('v288-config-live.json'))
+          import json
+          cfg=json.load(open('vps-config.json'))
           assert cfg.get('publicHost')=='45.13.237.169', cfg.get('publicHost')
           assert int(cfg.get('port') or 0)==15525, cfg.get('port')
           cfg['matchHost']='apps1.vynzzhost.com'
-          json.dump(cfg,open('v288-config-new.json','w'),separators=(',',':'))
+          json.dump(cfg,open('vps-config-new.json','w'),separators=(',',':'))
           print('CONFIG_V288_OK matchHost=apps1.vynzzhost.com publicHost tetap IP port 15525')
           PY
-          cp v288-main-live.py server-v287-rollback.py
-          cp v288-main-live.py v288-main-new.py
-          python3 patch_v288.py v288-main-new.py
-          python3 -c "import ast;ast.parse(open('v288-main-new.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
-          grep -q "SERVER_VERSION=288" v288-main-new.py
-          grep -q "MATCH_HOST=_cfg" v288-main-new.py
-          grep -q "apps1.vynzzhost.com" v288-main-new.py
-          sha256sum v288-main-new.py server-v287-rollback.py v288-config-new.json
-          printf 'put server-v287-rollback.py server-v287-rollback.py\nput v288-config-new.json vps-config.json\nput v288-main-new.py main.py\n' | $SFTP
-          echo get main.py v288-main-back.py | $SFTP
-          echo get vps-config.json v288-config-back.json | $SFTP
-          cmp v288-main-new.py v288-main-back.py
+          python3 "$GITHUB_WORKSPACE/deploy/patch_v288.py" main.py
+          grep -q 'SERVER_VERSION=288' main.py
+          grep -q 'MATCH_HOST=_cfg' main.py
+          grep -q 'matchmaking-v288' main.py
+          python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
+          sha256sum main.py | tee /tmp/main-v288.sha
+          printf '%s\n' 'put main-v287-backup.py server-v287-rollback.py' 'put vps-config-new.json vps-config.json' 'put main.py main.py' 'ls -la main.py server-v287-rollback.py vps-config.json' | $SFTP
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get main.py main.py' 'get vps-config.json vps-config.json' | $SFTP
+          rm -f /tmp/apphost-key
+          sha256sum main.py
+          echo "$(cut -d' ' -f1 /tmp/main-v288.sha)  main.py" | sha256sum -c -
           python3 - <<'PY'
           import json
-          cfg=json.load(open('v288-config-back.json'))
+          cfg=json.load(open('vps-config.json'))
           assert cfg.get('publicHost')=='45.13.237.169'
           assert cfg.get('matchHost')=='apps1.vynzzhost.com'
           assert int(cfg.get('port') or 0)==15525
           print('VERIFY_V288_OK main hash sama, config matchHost terpasang')
           PY
-          sha256sum v288-main-back.py
-          echo "DEPLOY_V288_SELESAI - Bartes tekan Restart di Console AppHost"
+          echo APPHOST_V288_UPLOAD_OK
+          echo '--- health sebelum restart Bartes (proses lama) ---'
+          curl -sS -m 8 http://45.13.237.169:15525/health || true
+          echo
