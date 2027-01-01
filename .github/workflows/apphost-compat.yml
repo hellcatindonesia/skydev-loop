@@ -1,0 +1,44 @@
+name: apphost-compat
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compat:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Upload main kompatibel 3.6 + launcher probe ke AppHost
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/pass-deploy.enc -out /tmp/pass.txt -pass env:PKXD_DEPLOY_KEY
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/main-compat.zip.enc -out /tmp/main-compat.zip -pass file:/tmp/pass.txt
+          rm -f /tmp/pass.txt
+          echo "14c56a180b90df6a7fe490dfde87d5bffa84bc19c209c3372439d2d6f6afd314  /tmp/main-compat.zip" | sha256sum -c -
+          mkdir -p /tmp/pkg && unzip -q -o /tmp/main-compat.zip -d /tmp/pkg
+          cp deploy/fix-python3/bot.py /tmp/pkg/bot.py
+          cd /tmp/pkg
+          python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
+          sha256sum main.py bot.py
+          openssl enc -d -aes-256-cbc -pbkdf2 -in "$GITHUB_WORKSPACE/deploy/apphost-sftp-key.enc" -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'put main.py' 'put bot.py' 'chmod 755 bot.py' 'ls -la' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get main.py' 'get bot.py' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          rm -f /tmp/apphost-key
+          sha256sum main.py bot.py
+          echo "f99dacf5b333edd920c22365afe534d6100e34f54bfcd83ae76f74229b3803ea  main.py" | sha256sum -c -
+          echo "78b7dc6765da3fc2b80c908ca5dc01677d7eecf299970d06b5121e43097bc5b7  bot.py" | sha256sum -c -
+          echo APPHOST_COMPAT_UPLOAD_OK
+          for i in $(seq 1 9); do
+            if curl -fsS --max-time 5 http://apps1.vynzzhost.com:15525/health; then echo; echo APPHOST_HEALTH_OK; curl -fsS -o /dev/null -w 'admin %{http_code} %{size_download}\n' --max-time 5 http://apps1.vynzzhost.com:15525/admin; exit 0; fi
+            sleep 10
+          done
+          echo APPHOST_PERLU_START_ULANG
