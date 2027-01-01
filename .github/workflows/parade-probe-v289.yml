@@ -1,0 +1,23 @@
+name: DIAG Pet Parade Probe v289 (akun tes)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q curl_cffi urllib3
+      - name: Probe Pet Parade server asli v289
+        env:
+          PROBE_EMAIL: ${{ secrets.PROBE_V289_EMAIL }}
+          PROBE_PASSWORD: ${{ secrets.PROBE_V289_PASSWORD }}
+        run: python -u parade_probe_v289.py
