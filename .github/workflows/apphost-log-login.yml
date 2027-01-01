@@ -1,0 +1,30 @@
+name: apphost-log-login
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  log:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ambil log AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'ls -la' 'get log-terakhir.txt /tmp/log-terakhir.txt' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com || true
+          rm -f /tmp/apphost-key
+          echo '--- ukuran log ---'; wc -c /tmp/log-terakhir.txt 2>/dev/null || echo '(tidak ada)'
+          echo '--- baris login/auth/allocation/http/error ---'
+          grep -inE 'login|auth|allocation|session|identity|anonymous|email|init_pos|joined|tcp|http|error|traceback|exception|banner|v286|listening|udp' /tmp/log-terakhir.txt 2>/dev/null | tail -n 300 || true
+          echo '--- tail log 16000 byte ---'
+          tail -c 16000 /tmp/log-terakhir.txt 2>/dev/null || true
+          echo LOG_LOGIN_SELESAI
