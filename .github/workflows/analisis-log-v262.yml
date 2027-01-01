@@ -75,5 +75,5 @@ jobs:
           print("STATE",json.dumps({k:s.get(k) for k in ("version","uptimeSecs","online","accounts","logBytes","dbBytes","deployBackups","ramMB","diskFreeMB","catalogCacheMB","imageCacheMB")}))
           print("SESSIONS",json.dumps(s.get("sessions")))
           for a in (_state.get("accounts") or []):
-              print("AKUN",json.dumps({k:a.get(k) for k in ("nickname","online","role","level","streak","calendarClaimed","onboardingDone","loginCount")}))
+              print("AKUN",json.dumps({k:a.get(k) for k in ("nickname","online","role","level","streak","calendarClaimed","onboardingDone","loginCount","onboardingSteps","dailyStreak","calendar","questPoolCollected")}))
           PY
