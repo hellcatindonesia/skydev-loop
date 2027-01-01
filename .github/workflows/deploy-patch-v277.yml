@@ -1,0 +1,163 @@
+name: deploy-patch-v277
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha256:
+        description: "sha256 main.py v277"
+        default: "853c29e778071fb39e9f644697d575e777893745b12852688fbca33e439bc436"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pkxd-vps-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dekripsi base + patch v178-v277 + verifikasi
+        env:
+          PKXD_SOURCE_KEY: ${{ secrets.PKXD_SOURCE_KEY }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/main.py.enc -out main.py -pass env:PKXD_SOURCE_KEY
+          python3 deploy/patch_v178.py main.py
+          python3 deploy/patch_v179.py main.py
+          python3 deploy/patch_v180.py main.py deploy/iap_blob.txt
+          python3 deploy/patch_v181.py main.py
+          python3 deploy/patch_v182.py main.py
+          python3 deploy/patch_v183.py main.py
+          python3 deploy/patch_v184.py main.py
+          python3 deploy/patch_v185.py main.py
+          python3 deploy/patch_v186.py main.py
+          python3 deploy/patch_v187.py main.py
+          python3 deploy/patch_v188.py main.py
+          python3 deploy/patch_v189.py main.py
+          python3 deploy/patch_v190.py main.py
+          python3 deploy/patch_v191.py main.py
+          python3 deploy/patch_v192.py main.py
+          python3 deploy/patch_v193.py main.py
+          python3 deploy/patch_v194.py main.py
+          python3 deploy/patch_v195.py main.py
+          python3 deploy/patch_v196.py main.py
+          python3 deploy/patch_v197.py main.py
+          python3 deploy/patch_v198.py main.py
+          python3 deploy/patch_v199.py main.py
+          python3 deploy/patch_v200.py main.py
+          python3 deploy/patch_v201.py main.py
+          python3 deploy/patch_v202.py main.py
+          python3 deploy/patch_v203.py main.py
+          python3 deploy/patch_v204.py main.py
+          python3 deploy/patch_v205.py main.py
+          python3 deploy/patch_v206.py main.py
+          python3 deploy/patch_v207.py main.py
+          python3 deploy/patch_v208.py main.py
+          python3 deploy/patch_v209.py main.py
+          python3 deploy/patch_v210.py main.py
+          python3 deploy/patch_v211.py main.py
+          python3 deploy/patch_v212.py main.py
+          python3 deploy/patch_v213.py main.py
+          python3 deploy/patch_v214.py main.py
+          python3 deploy/patch_v215.py main.py
+          python3 deploy/patch_v216.py main.py
+          python3 deploy/patch_v217.py main.py
+          python3 deploy/patch_v218.py main.py
+          python3 deploy/patch_v219.py main.py
+          python3 deploy/patch_v220.py main.py
+          python3 deploy/patch_v221.py main.py
+          python3 deploy/patch_v222.py main.py
+          python3 deploy/patch_v223.py main.py
+          python3 deploy/patch_v224.py main.py
+          python3 deploy/patch_v225.py main.py
+          python3 deploy/patch_v226.py main.py
+          python3 deploy/patch_v227.py main.py
+          python3 deploy/patch_v228.py main.py
+          python3 deploy/patch_v229.py main.py
+          python3 deploy/patch_v230.py main.py
+          python3 deploy/patch_v231.py main.py
+          python3 deploy/patch_v232.py main.py
+          python3 deploy/patch_v233.py main.py
+          python3 deploy/patch_v234.py main.py
+          python3 deploy/patch_v235.py main.py
+          python3 deploy/patch_v236.py main.py
+          python3 deploy/patch_v237.py main.py
+          python3 deploy/patch_v238.py main.py
+          python3 deploy/patch_v239.py main.py
+          python3 deploy/patch_v240.py main.py
+          python3 deploy/patch_v241.py main.py
+          python3 deploy/patch_v242.py main.py
+          python3 deploy/patch_v243.py main.py
+          python3 deploy/patch_v244.py main.py
+          python3 deploy/patch_v245.py main.py
+          python3 deploy/patch_v246.py main.py
+          python3 deploy/patch_v247.py main.py
+          python3 deploy/patch_v248.py main.py
+          python3 deploy/patch_v249.py main.py
+          python3 deploy/patch_v250.py main.py
+          python3 deploy/patch_v251.py main.py
+          python3 deploy/patch_v252.py main.py
+          python3 deploy/patch_v253.py main.py
+          python3 deploy/patch_v254.py main.py
+          python3 deploy/patch_v255.py main.py
+          python3 deploy/patch_v256.py main.py
+          python3 deploy/patch_v257.py main.py
+          python3 deploy/patch_v258.py main.py
+          python3 deploy/patch_v259.py main.py
+          python3 deploy/patch_v260.py main.py
+          python3 deploy/patch_v261.py main.py
+          python3 deploy/patch_v262.py main.py
+          python3 deploy/patch_v263.py main.py
+          python3 deploy/patch_v264.py main.py
+          python3 deploy/patch_v265.py main.py
+          python3 deploy/patch_v266.py main.py
+          python3 deploy/patch_v267.py main.py
+          python3 deploy/patch_v268.py main.py
+          python3 deploy/patch_v269.py main.py
+          python3 deploy/patch_v270.py main.py
+          python3 deploy/patch_v271.py main.py
+          python3 deploy/patch_v272.py main.py
+          python3 deploy/patch_v273.py main.py
+          python3 deploy/patch_v274.py main.py
+          python3 deploy/patch_v275.py main.py
+          python3 deploy/patch_v276.py main.py
+          python3 deploy/patch_v277.py main.py
+          echo "$EXPECTED_SHA256  main.py" | sha256sum -c -
+          python3 -m py_compile main.py deploy_ke_vps.py
+      - name: Deploy bertanda tangan
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: python3 deploy_ke_vps.py deploy main.py
+      - name: Tunggu prewarm lalu bersihkan log + verifikasi health
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          sleep 45
+          for i in $(seq 1 24); do
+            H=$(python3 deploy_ke_vps.py health); echo "$H"
+            echo "$H" | grep -q '"pillow":true' && break
+            sleep 10
+          done
+          python3 deploy_ke_vps.py clear-log
+          python3 deploy_ke_vps.py log-meta
+          python3 deploy_ke_vps.py health
+      - name: State resource ringkas
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: https://skydev.apps.bot-hosting.cloud
+        run: |
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,secrets,time,urllib.request
+          base=os.environ['PKXD_VPS_URL'].rstrip('/'); key=os.environ['PKXD_DEPLOY_KEY']
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(key.encode(),(ts+'.'+nonce+'.').encode(),hashlib.sha256).hexdigest()
+          req=urllib.request.Request(base+'/admin/api/state',headers={'X-PKXD-Admin':'1','X-Deploy-Timestamp':ts,'X-Deploy-Nonce':nonce,'X-Deploy-Signature':sig})
+          st=json.loads(urllib.request.urlopen(req,timeout=60).read())['status']
+          print(json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','logBytes','dbBytes','deployBackups','resource')},indent=1))
+          PY
