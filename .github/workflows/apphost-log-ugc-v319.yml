@@ -1,0 +1,40 @@
+name: apphost-log-ugc-v319
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log Builder Game Buatanku satu cell 13:39
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          full=d.signed('/admin/api/state',b'',method='GET')
+          ugc=full.get('ugc') or {}
+          for a in ugc.get('activities') or []:
+              if not a.get('system'):
+                  print('UGC_ACT',json.dumps(a,sort_keys=True))
+          j=d.signed('/admin/api/log?lines=40000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines)); print('LOG_LAST',lines[-1][:200] if lines else '')
+          # jendela 06:33-06:45 UTC = 13:33-13:45 WIB
+          for x in lines:
+              m=re.search(r'\[2027-01-02 (06:(3[3-9]|4[0-5]):\d\d)',x)
+              if not m: continue
+              low=x.lower()
+              if any(k in low for k in ('ugc','activit','thumbnail','draft','searchbyuser','publication','v1')):
+                  print('W>',x[:1400])
+          PY
