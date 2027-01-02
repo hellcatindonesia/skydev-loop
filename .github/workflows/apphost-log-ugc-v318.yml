@@ -1,0 +1,40 @@
+name: apphost-log-ugc-v318
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log Builder My Activities offline thumbnail 13:31
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          full=d.signed('/admin/api/state',b'',method='GET')
+          ugc=full.get('ugc') or {}
+          for a in ugc.get('activities') or []:
+              if not a.get('system'):
+                  print('UGC_ACT',json.dumps(a,sort_keys=True))
+          j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          for x in lines:
+              m=re.search(r'\[2027-01-02 (\d\d):(\d\d):(\d\d)',x)
+              if not m: continue
+              t=int(m.group(1))*3600+int(m.group(2))*60+int(m.group(3))
+              if t < 13*3600+15*60: continue
+              if re.search(r'ugc|activit|thumbnail|searchByUser|draft/list|HTTP|http',x):
+                  print('W>',x[:2000])
+          PY
