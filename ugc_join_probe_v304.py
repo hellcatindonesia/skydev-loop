@@ -30,15 +30,14 @@ def fields(buf):
 async def main():
     L.apply_panel_versions()
     email, password = os.environ["PROBE_CREDS"].split(":", 1)
-    import aiohttp
-    async with aiohttp.ClientSession() as s:
+    async with L.AsyncSession(impersonate="chrome110", verify=False) as s:
         jwt, _ = await L.login_and_allocate(email, password, "9f31c2d4-probe-device", s)
         assert jwt, "login gagal"
         body = {"userToken": jwt, "activityId": ACT,
                 "gameServerProtocolVersion": L.GAME_PROTOCOL, "datacenterId": "blr1"}
         r = await s.post(L.LOBBY_URL + "/lobby/activity/allocation",
                          data=json.dumps(body).encode(), headers=L.HEADERS_BASE.copy(), timeout=20)
-        resp = await r.json()
+        resp = r.json()
     print("ALLOC_KEYS", sorted(resp.keys()))
     for k in sorted(resp.keys()):
         v = resp[k]
