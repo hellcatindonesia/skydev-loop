@@ -1,0 +1,41 @@
+name: apphost-log-sync-carry-v315
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log sync posisi + carry 12.35-12.50 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          st=d.signed('/admin/api/state',b'',method='GET').get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','publicHost','port')},sort_keys=True))
+          j=d.signed('/admin/api/log?lines=40000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          print('FIRST',lines[0][:200] if lines else '')
+          print('LAST',lines[-1][:300] if lines else '')
+          keep=False
+          for x in lines:
+              if x.startswith('====='):
+                  m=re.search(r'\[2027-01-02 05:(3[5-9]|4[0-9]|5[0-5]):',x)
+                  keep=bool(m)
+              if keep and x.strip():
+                  low=x.lower()
+                  if any(k in low for k in ('carry','consent','occupation','login','joined','join','room','init_pos','spawn','tbulv','udp','position','layer','relay','unhandled','disconnect','leave','alloc','party','invite','frame','eid','var ','vars')):
+                      print('W>',x[:1600])
+          PY
