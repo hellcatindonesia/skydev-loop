@@ -67,6 +67,14 @@ class Bot:
                 struct.unpack(">i", f[1:5])[0], struct.unpack(">i", f[5:9])[0], f.hex())
         if op in (11, 12) and len(f) >= 5:
             return "op%d arg=%d hex=%s" % (op, struct.unpack(">i", f[1:5])[0], f.hex())
+        if op == 13:
+            parts = []; i = 1
+            while i + 4 <= len(f):
+                ln = struct.unpack(">i", f[i:i+4])[0]; i += 4
+                if ln <= 0 or i + ln > len(f):
+                    parts.append("SISA_RUSAK i=%d ln=%d" % (i, ln)); break
+                parts.append(self.describe(f[i:i+ln])); i += ln
+            return "op13batch n=%d [%s]" % (len(parts), " | ".join(parts))
         if op == 3 and len(f) >= 5:
             return "op3-connected pid=%d" % struct.unpack(">i", f[1:5])[0]
         # generic event: [op][varint namelen][name][data]
