@@ -1,0 +1,28 @@
+name: apphost-main-diag
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  log:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ambil log AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'ls -la' 'get main.py /tmp/main-live.py' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com || true
+          rm -f /tmp/apphost-key
+          echo '--- main live ---'; wc -c /tmp/main-live.py; grep -n 'SERVER_VERSION=' /tmp/main-live.py | head -3
+          echo '--- konteks _kid ---'; grep -n '_kid' /tmp/main-live.py
+          sed -n '14100,14180p' /tmp/main-live.py | cut -c1-200
+          echo MAIN_DIAG_SELESAI
