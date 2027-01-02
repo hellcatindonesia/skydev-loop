@@ -1,0 +1,42 @@
+name: apphost-deploy-v293
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Patch main AppHost v292 ke v293 arcade microgame gumball quest level via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/work && cd /tmp/work
+          printf '%s\n' 'get main.py main.py' 'get main.py main-v292-backup.py' | $SFTP
+          sha256sum main.py
+          grep -q 'SERVER_VERSION=292' main.py
+          python3 "$GITHUB_WORKSPACE/deploy/patch_v293.py" main.py
+          grep -q 'SERVER_VERSION=293' main.py
+          grep -q 'arcade-v293' main.py
+          python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
+          sha256sum main.py | tee /tmp/main-v293.sha
+          printf '%s\n' 'put main-v292-backup.py server-v292-rollback.py' 'put main.py main.py' 'ls -la main.py server-v292-rollback.py' | $SFTP
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get main.py main.py' | $SFTP
+          rm -f /tmp/apphost-key
+          sha256sum main.py
+          echo "$(cut -d' ' -f1 /tmp/main-v293.sha)  main.py" | sha256sum -c -
+          echo APPHOST_V293_UPLOAD_OK
+          echo '--- health sebelum restart (proses lama) ---'
+          curl -sS -m 8 http://45.13.237.169:15525/health || true
+          echo
