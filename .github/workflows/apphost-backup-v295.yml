@@ -1,0 +1,49 @@
+name: apphost-backup-v295
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Backup AppHost v294 terenkripsi CMS
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/backup-v294 && cd /tmp/backup-v294
+          printf '%s\n' 'get main.py main.py' 'get database.json database.json' 'get vps-config.json vps-config.json' 'get bot.py bot.py' 'get start.sh start.sh' 'get requirements.txt requirements.txt' | $SFTP
+          grep -q 'SERVER_VERSION=294' main.py
+          python3 - <<'PY'
+          import json,hashlib,os
+          db=json.load(open('database.json')); cfg=json.load(open('vps-config.json'))
+          man={'version':294,'accounts':len(db.get('accounts') or {}),'files':{}}
+          for f in sorted(os.listdir('.')):
+              if f=='manifest.json': continue
+              b=open(f,'rb').read(); man['files'][f]={'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+          man['configKeys']=sorted(cfg.keys())
+          open('manifest.json','w').write(json.dumps(man,indent=2,sort_keys=True))
+          print('BACKUP_MANIFEST',json.dumps({k:man[k] for k in ('version','accounts','configKeys')},sort_keys=True))
+          print('BACKUP_FILES',json.dumps(man['files'],sort_keys=True))
+          PY
+          cd /tmp && zip -qr backup-v294.zip backup-v294
+          openssl cms -encrypt -binary -aes-256-cbc -in /tmp/backup-v294.zip -outform DER -out /tmp/backup-v294.zip.cms "$GITHUB_WORKSPACE/deploy/backup-recipient-v295.pem"
+          sha256sum /tmp/backup-v294.zip.cms
+          ls -l /tmp/backup-v294.zip.cms
+          rm -rf /tmp/backup-v294 /tmp/backup-v294.zip /tmp/apphost-key
+          echo APPHOST_BACKUP_V294_OK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backup-v294-cms
+          path: /tmp/backup-v294.zip.cms
+          retention-days: 1
