@@ -1,0 +1,52 @@
+name: apphost-log-ecs-v308
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log ECS dekorasi map 10.36-10.42 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          st=d.signed('/admin/api/state',b'',method='GET').get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts')},sort_keys=True))
+          j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          print('FIRST',lines[0][:200] if lines else '')
+          print('LAST',lines[-1][:200] if lines else '')
+          from collections import Counter
+          tags=Counter()
+          for x in lines:
+              m=re.search(r'\[2027-01-02 03:(3[6-9]|4[0-2]):.*\] #\d+ ([^ ]+)',x)
+              if m: tags[m.group(2)]+=1
+          print('TAGS_WINDOW',json.dumps(dict(tags),sort_keys=True))
+          keep=False
+          for x in lines:
+              if x.startswith('====='):
+                  keep=(' ecs-' in x)
+              if keep and x.strip():
+                  print('E>',x[:1600])
+          # 10.36-10.42 WIB = 03:24-03:35 UTC. Cetak semua baris
+          # ecs + login/room/session dalam jendela itu.
+          for x in lines:
+              m=re.search(r'\[2027-01-02 03:(3[6-9]|4[0-2]):\d\d\] #\d+ ([^ ]+)',x)
+              if not m: continue
+              tag=m.group(2)
+              if tag.startswith('ecs') or tag in ('login','room','session','tcp','allocation','matchmaking-v288','ugc-v305','ugc-v304'):
+                  print('W>',x[:1600])
+          PY
