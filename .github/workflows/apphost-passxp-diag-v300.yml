@@ -1,0 +1,53 @@
+name: apphost-passxp-diag-v300
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log dan state Event Pass AppHost
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/work && cd /tmp/work
+          printf '%s\n' 'get main.py main.py' 'get database.json database.json' | $SFTP
+          sha256sum main.py
+          python3 - <<'PY'
+          import json
+          st=json.load(open('database.json')); accs=st.get('accounts') or {}
+          vals=list(accs.values()) if isinstance(accs,dict) else accs
+          print('SETTINGS',json.dumps({k:(st.get('adminSettings') or {}).get(k) for k in ('passAdsXp','passAdsEc','passSkipGems')},sort_keys=True))
+          for a in vals:
+              if str(a.get('nickname') or '')!='Admin#000': continue
+              p=(a.get('progressiveStores') or {}).get('pass-xmas-2026') or {}
+              print('ADMIN_PASS',json.dumps({'points':p.get('points'),'bonusPurchases':(p.get('purchases') or {}).get('pass_xmas_2026_bonus_bank'),'passXpDaily':a.get('passXpDaily'),'eventPass':a.get('eventPass'),'coins':a.get('coins'),'gems':a.get('gems')},sort_keys=True))
+          PY
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import re
+          import deploy_ke_vps as d
+          print('HEALTH',d.health())
+          j=d.signed('/admin/api/log?lines=5000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          pats=('passxp-v233','passxp-v291','pass-v138','pass-v298','pass-v299','name=hwn','hwn -> hwn','name=progressiveStore','progressiveStore -> progressiveStore','store=pass-xmas-2026')
+          hits=[x for x in lines if any(p in x for p in pats)]
+          for x in hits[-180:]:
+              x=re.sub(r'[0-9a-f]{64,}','<hex>',x)
+              print('LOG',x[:1200])
+          PY
+          rm -f /tmp/apphost-key
+          echo APPHOST_PASSXP_DIAG_V300_OK
