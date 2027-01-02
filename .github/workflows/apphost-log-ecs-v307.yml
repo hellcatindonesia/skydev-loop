@@ -35,8 +35,11 @@ jobs:
               m=re.search(r'\[2027-01-02 03:(2[4-9]|3[0-9]):.*\] #\d+ ([^ ]+)',x)
               if m: tags[m.group(2)]+=1
           print('TAGS_WINDOW',json.dumps(dict(tags),sort_keys=True))
+          keep=False
           for x in lines:
-              if 'ecs' in x[:120]:
+              if x.startswith('====='):
+                  keep=(' ecs-' in x)
+              if keep and x.strip():
                   print('E>',x[:1600])
           # 10:24-10:35 WIB = 03:24-03:35 UTC. Cetak semua baris
           # ecs + login/room/session dalam jendela itu.
