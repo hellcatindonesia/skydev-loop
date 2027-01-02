@@ -1,0 +1,22 @@
+name: ugc-presence-probe-v322
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q aiohttp curl-cffi urllib3
+      - name: Probe presence Builder dua akun asli
+        env:
+          PROBE_CREDS: ${{ secrets.PROBE_CREDS_V322 }}
+        run: python -u ugc_presence_probe_v322.py
