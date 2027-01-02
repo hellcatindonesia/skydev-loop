@@ -1,0 +1,71 @@
+name: apphost-deploy-v331
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy v331 SBS SKU gabungan grup:offer AppHost via SFTP + signed restart
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/work && cd /tmp/work
+          printf '%s\n' 'get main.py main.py' 'get main.py main-v330-backup.py' | $SFTP
+          echo "6e09fd718423122d135a23f49c46e32690c1c1389d4def55e9e8574878ce71d4  main.py" | sha256sum -c -
+          python3 "$GITHUB_WORKSPACE/deploy/patch_v331.py" main.py main-v331.py && mv main-v331.py main.py
+          grep -q 'SERVER_VERSION=331' main.py
+          grep -q '_offer_plain331' main.py
+          python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
+          echo "021809687ebda80792b91c049c1246224d4220c90613914d28c5afdfb81fffa2  main.py" | sha256sum -c -
+          printf '%s\n' 'put main-v330-backup.py server-v330-rollback.py' 'put main.py main.py' 'ls -la main.py server-v330-rollback.py' | $SFTP
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get main.py main.py' | $SFTP
+          echo "021809687ebda80792b91c049c1246224d4220c90613914d28c5afdfb81fffa2  main.py" | sha256sum -c -
+          rm -f /tmp/apphost-key
+          echo APPHOST_V331_UPLOAD_OK
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import json, time
+          import deploy_ke_vps as d
+          before=d.health(); print('SEBELUM',json.dumps(before,sort_keys=True))
+          assert before.get('version')==330,before
+          j=d.signed('/admin/api/restart',b'{}'); print('RESTART',json.dumps(j,sort_keys=True))
+          assert j.get('ok') is True and j.get('restart') is True
+          deadline=time.time()+120; last=None
+          while time.time()<deadline:
+              try:
+                  h=d.health(); last=h
+                  if h.get('version')==331 and h.get('deployEnabled') is True:
+                      print('SESUDAH',json.dumps(h,sort_keys=True)); break
+              except Exception as e: last=repr(e)
+              time.sleep(2)
+          else: raise SystemExit('health v331 tidak terverifikasi %r'%(last,))
+          state=d.signed('/admin/api/state',b'',method='GET')
+          st=state.get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','publicHost','port','deployEnabled')},sort_keys=True))
+          assert st.get('version')=='v331'
+          ugc=state.get('ugc') or {}; rows=ugc.get('activities') or []
+          print('UGC_SUMMARY',json.dumps({'activities':len(rows),'portalSlots':len(ugc.get('portalSlots') or []),'reports':len(ugc.get('reports') or [])},sort_keys=True))
+          for a in rows:
+              if str(a.get('id','')).startswith('65f8a35b'):
+                  print('UGC_ACT',json.dumps({k:a.get(k) for k in ('id','name','status','wireStatus317','draftDirty317','thumbnail','isFeatured','visits')},sort_keys=True))
+                  assert a.get('status')=='ACTIVE' and a.get('wireStatus317')=='ACTIVE'
+          res=st.get('resource') or {}; print('RESOURCE',json.dumps(res,sort_keys=True))
+          assert res.get('diskFreeBytes',0)>0,res
+          print('APPHOST_V331_LIVE_OK')
+          PY
+          curl -sS -m 8 -o /dev/null -w 'admin %{http_code}\n' http://45.13.237.169:15525/admin
+          curl -sS -m 8 http://game.indoplay.my.id:15525/health; echo
