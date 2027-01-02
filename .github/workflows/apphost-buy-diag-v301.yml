@@ -39,7 +39,7 @@ jobs:
           python3 - <<'PY'
           import json,re
           import deploy_ke_vps as d
-          print('HEALTH',d.health()); st=d.signed('/admin/api/state',b'',method='GET'); print('STATE',json.dumps(st,sort_keys=True)[:3000])
+          print('HEALTH',d.health()); st=d.signed('/admin/api/state',b'',method='GET'); print('STATE',json.dumps({k:st.get(k) for k in ('status','resource','ok','version')},sort_keys=True))
           j=d.signed('/admin/api/log?lines=5000',b'',method='GET')
           lines=j.get('lines') or []
           print('LOG_LINES',len(lines))
