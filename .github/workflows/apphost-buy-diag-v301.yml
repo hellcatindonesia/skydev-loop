@@ -37,7 +37,7 @@ jobs:
           PY
           cd "$GITHUB_WORKSPACE"
           python3 - <<'PY'
-          import re
+          import json,re
           import deploy_ke_vps as d
           print('HEALTH',d.health()); st=d.signed('/admin/api/state',b'',method='GET'); print('STATE',json.dumps(st,sort_keys=True)[:3000])
           j=d.signed('/admin/api/log?lines=5000',b'',method='GET')
