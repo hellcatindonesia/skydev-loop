@@ -1,0 +1,46 @@
+name: apphost-log-ugc-window
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Jendela log teleport UGC + record activity
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'get database.json /tmp/database.json' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          rm -f /tmp/apphost-key
+          python3 - <<'PY'
+          import json, re
+          import deploy_ke_vps as d
+          st=json.load(open('/tmp/database.json'))
+          acts=(st.get('ugc302') or {}).get('activities') or {}
+          for aid,rec in acts.items():
+              if rec.get('system'): continue
+              r=dict(rec); r.pop('thumbnailB64',None)
+              print('ACT_RECORD',json.dumps(r,sort_keys=True,default=str))
+          j=d.signed('/admin/api/log?lines=12000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          # semua baris jendela teleport 02:54:40-02:55:20 UTC server
+          keep=False
+          for x in lines:
+              m=re.search(r'\[2027-01-02 (02:5[45]:\d\d)',x)
+              if m: keep=True
+              if '[2027-01-02 02:56' in x: keep=False
+              if keep and 'pet-data-v51' not in x and 'path=page' not in x:
+                  print('W>',x[:600])
+          PY
