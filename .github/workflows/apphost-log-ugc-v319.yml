@@ -30,11 +30,13 @@ jobs:
           j=d.signed('/admin/api/log?lines=40000',b'',method='GET')
           lines=j.get('lines') or []
           print('LOG_LINES',len(lines)); print('LOG_LAST',lines[-1][:200] if lines else '')
-          # jendela 06:33-06:45 UTC = 13:33-13:45 WIB
-          for x in lines:
-              m=re.search(r'\[2027-01-02 (06:(3[3-9]|4[0-5]):\d\d)',x)
-              if not m: continue
-              low=x.lower()
-              if any(k in low for k in ('ugc','activit','thumbnail','draft','searchbyuser','publication','v1')):
-                  print('W>',x[:1400])
-          PY
+          # jendela 06:36-06:42 UTC = 13:36-13:42 WIB, blok utuh
+        keep=False
+        for x in lines:
+            if x.startswith('====='):
+                m=re.search(r'\[2027-01-02 (06:(3[6-9]|4[0-2]):\d\d)',x)
+                keep=bool(m) and any(k in x for k in ('ugc','http-v302'))
+                if keep: print('W>',x[:300])
+                continue
+            if keep and x.strip():
+                print('W>   ',x[:1400])
