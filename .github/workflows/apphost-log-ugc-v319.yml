@@ -29,9 +29,9 @@ jobs:
           for x in lines:
               if x.startswith('====='):
                   m=True
-                  keep=('ugc' in x)
+                  keep=True
                   if keep: print('W>',x[:300])
                   continue
-              if keep and x.strip():
+              if keep and ('PKXDUniverse' in x or 'Admin#000' in x):
                   print('W>   ',x[:1400])
           PY
