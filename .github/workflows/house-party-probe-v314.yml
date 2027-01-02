@@ -1,0 +1,22 @@
+name: house-party-probe-v314
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q aiohttp curl-cffi urllib3
+      - name: Probe House Party server asli
+        env:
+          PROBE_CREDS_V314: ${{ secrets.PROBE_CREDS_V314 }}
+        run: python -u house_party_probe_v314.py
