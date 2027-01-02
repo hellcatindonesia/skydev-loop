@@ -1,0 +1,51 @@
+name: apphost-log-quest
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  log:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ambil log quest AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'ls -la log-terakhir.txt database.json main.py' 'get log-terakhir.txt /tmp/log-terakhir.txt' 'get database.json /tmp/database.json' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com || true
+          rm -f /tmp/apphost-key
+          echo '--- ukuran log ---'; wc -c /tmp/log-terakhir.txt 2>/dev/null || echo '(tidak ada)'
+          echo '--- baris quest/ads/skip/error ---'
+          grep -inE 'quest|skip|ads|iklan|collect|DITOLAK|error|traceback|exception|UNHANDLED|reward|cap' /tmp/log-terakhir.txt 2>/dev/null | tail -n 500 || true
+          echo '--- state quest akun (tanpa kredensial) ---'
+          python3 - <<'PY'
+          import json
+          try:
+              st=json.load(open('/tmp/database.json'))
+          except Exception as e:
+              print('db gagal',e); raise SystemExit
+          accs=st.get('accounts') or {}
+          if isinstance(accs,dict): items=accs.items()
+          else: items=[(a.get('uid') or a.get('id'),a) for a in accs]
+          for uid,a in items:
+              if not isinstance(a,dict): continue
+              print('ACC',str(uid)[:8],a.get('nickname'),a.get('name'),
+                    'coins',a.get('coins'),'gems',a.get('gems'),
+                    'questSkipAds',a.get('questSkipAds'),
+                    'dailyQuestCollected',a.get('dailyQuestCollected'))
+              qp=a.get('questProgress') or {}
+              if isinstance(qp,dict):
+                  for k,v in list(qp.items())[:60]:
+                      print('  QP',k,v)
+          PY
+          echo '--- tail log 30000 byte ---'
+          tail -c 30000 /tmp/log-terakhir.txt 2>/dev/null || true
+          echo LOG_QUEST_SELESAI
