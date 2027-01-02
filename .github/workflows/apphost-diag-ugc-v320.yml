@@ -1,0 +1,35 @@
+name: apphost-diag-ugc-v320
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identitas akun pemilik TESTING
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'get database.json /tmp/database.json' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          rm -f /tmp/apphost-key
+          python3 - <<'PY'
+          import json
+          st=json.load(open('/tmp/database.json'))
+          for uid,acc in (st.get('accounts') or {}).items():
+              print('ACCKEYS',uid[:8],sorted(acc.keys())); print('ACC',uid[:8],json.dumps({k:v for k,v in acc.items() if isinstance(v,(str,int,float,bool)) and k not in ('passwordHash','token','deviceId')},sort_keys=True)[:900])
+          acts=(st.get('ugc302') or {}).get('activities') or {}
+          for aid,rec in acts.items():
+              if rec.get('system'): continue
+              print('ACT',aid[:8],json.dumps({k:rec.get(k) for k in ('name','status','publicationStatus317','draftDirty317','ownerId','ownerNickname','publicationId','thumbnailUrl','featured','visits','createdAt','updatedAt','publishedAt')},sort_keys=True))
+          PY
