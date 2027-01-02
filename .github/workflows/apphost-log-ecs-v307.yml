@@ -27,17 +27,17 @@ jobs:
           j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
           lines=j.get('lines') or []
           print('LOG_LINES',len(lines))
-        print('FIRST',lines[0][:200] if lines else '')
-        print('LAST',lines[-1][:200] if lines else '')
-        from collections import Counter
-        tags=Counter()
-        for x in lines:
-            m=re.search(r'\[2027-01-02 03:(2[4-9]|3[0-9]):.*\] #\d+ ([^ ]+)',x)
-            if m: tags[m.group(2)]+=1
-        print('TAGS_WINDOW',json.dumps(dict(tags),sort_keys=True))
-        for x in lines:
-            if 'ecs' in x[:120]:
-                print('E>',x[:1600])
+          print('FIRST',lines[0][:200] if lines else '')
+          print('LAST',lines[-1][:200] if lines else '')
+          from collections import Counter
+          tags=Counter()
+          for x in lines:
+              m=re.search(r'\[2027-01-02 03:(2[4-9]|3[0-9]):.*\] #\d+ ([^ ]+)',x)
+              if m: tags[m.group(2)]+=1
+          print('TAGS_WINDOW',json.dumps(dict(tags),sort_keys=True))
+          for x in lines:
+              if 'ecs' in x[:120]:
+                  print('E>',x[:1600])
           # 10:24-10:35 WIB = 03:24-03:35 UTC. Cetak semua baris
           # ecs + login/room/session dalam jendela itu.
           for x in lines:
