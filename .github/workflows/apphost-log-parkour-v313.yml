@@ -1,0 +1,44 @@
+name: apphost-log-parkour-v313
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log Parkour Race 11.36-11.42 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          st=d.signed('/admin/api/state',b'',method='GET').get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts')},sort_keys=True))
+          j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          print('FIRST',lines[0][:200] if lines else '')
+          print('LAST',lines[-1][:200] if lines else '')
+          # 11.36-11.42 WIB = 04:25-04:33 UTC
+          keep=False
+          for x in lines:
+              if x.startswith('====='):
+                  m=re.search(r'\[2027-01-02 04:(3[6-9]|4[0-2]):',x)
+                  keep=bool(m)
+              if keep and x.strip() and not x.startswith('====='):
+                  low=x.lower()
+                  if any(k in low for k in ('generic','slope','parkour','race','unhandled','relay','rnk','quest','adlimit','ll ','minigame','reward','init','login','room','frame','eid')):
+                      print('W>',x[:2000])
+              elif keep and x.startswith('====='):
+                  print('W>',x[:500])
+          PY
