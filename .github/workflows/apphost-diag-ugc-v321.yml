@@ -1,0 +1,37 @@
+name: apphost-diag-ugc-v321
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: State Builder dua akun
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'get database.json /tmp/database.json' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          rm -f /tmp/apphost-key
+          python3 - <<'PY'
+          import json
+          st=json.load(open('/tmp/database.json'))
+          for uid,acc in (st.get('accounts') or {}).items():
+              if acc.get('nickname') in ('Admin#000','JollyFalcon#328949'):
+                  h=acc.get('house') or {}
+                  print('ACC',json.dumps({'uid':uid,'nick':acc.get('nickname'),'role':acc.get('role'),'invisible':acc.get('invisible'),'houseEditing':h.get('editing'),'houseSlot':h.get('slot'),'houseType':h.get('type'),'activePetId':acc.get('activePetId'),'holdableId':acc.get('holdableId')},sort_keys=True))
+          for aid,rec in ((st.get('ugc302') or {}).get('activities') or {}).items():
+              if not rec.get('system'):
+                  snap=rec.get('publishedSnapshot320') or {}
+                  print('ACT',json.dumps({'id':aid,'name':rec.get('name'),'ownerId':rec.get('ownerId'),'status':rec.get('status'),'dirty':rec.get('draftDirty317'),'draftItems':rec.get('items'),'draftRooms':rec.get('rooms'),'snapItems':snap.get('items'),'snapRooms':snap.get('rooms')},sort_keys=True))
+          PY
