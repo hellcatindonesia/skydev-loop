@@ -31,6 +31,11 @@ jobs:
                   for k,v in o.items(): walk(v,path+'/'+str(k))
               elif isinstance(o,list):
                   for v in o: walk(v,path)
+          print('ACC_TYPE',type(state.get('accounts')).__name__)
+          accs=state.get('accounts')
+          items=accs.items() if isinstance(accs,dict) else enumerate(accs or [])
+          for kk,vv in items:
+              if isinstance(vv,dict): print('ACC',vv.get('nickname'),'keys=',sorted(vv.keys()))
           walk(state)
           print('STATE_KEYS',sorted(state.keys()))
           PY
