@@ -1,0 +1,116 @@
+name: apphost-deploy-v306
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy v306 builder-listing-thumbnail AppHost via SFTP + signed restart
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/work && cd /tmp/work
+          printf '%s\n' 'get main.py main.py' 'get main.py main-v305-backup.py' 'get database.json database.json' | $SFTP
+          echo "8785011d125138411c79ade9dbb258756977ff3ec22480f1864e2614533b4506  main.py" | sha256sum -c -
+          python3 - <<'PY'
+          import base64, json
+          st=json.load(open('database.json')); ugc=st.get('ugc302') or {}
+          acts=list((ugc.get('activities') or {}).values())
+          print('UGC_PRE', json.dumps({
+              'total':len(acts),
+              'system':sum(1 for a in acts if a.get('system')),
+              'systemFeatured':sum(1 for a in acts if a.get('system') and a.get('featured')),
+              'user':[{'name':a.get('name'),'featured':bool(a.get('featured')),
+                       'status':a.get('status'),'tags':a.get('tags'),
+                       'thumbB64Chars':len(str(a.get('thumbnailB64') or '')),
+                       'thumbHead':base64.b64decode(a.get('thumbnailB64') or '')[:12].hex() if a.get('thumbnailB64') else ''}
+                      for a in acts if not a.get('system')]}, sort_keys=True))
+          PY
+          python3 "$GITHUB_WORKSPACE/deploy/patch_v306.py" main.py main-v306.py && mv main-v306.py main.py
+          grep -q 'SERVER_VERSION=306' main.py
+          grep -q '_ugc306_extract_image' main.py
+          grep -q 'ugc-thumbnails' main.py
+          grep -q 'featuredAutoV306' main.py
+          python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
+          echo "5fbdb63fca9e9e6f47f21f39e3cedad706f367682f9bcffb3fe3a21f3358e207  main.py" | sha256sum -c -
+          printf '%s\n' 'put main-v305-backup.py server-v305-rollback.py' 'put main.py main.py' 'ls -la main.py server-v305-rollback.py' | $SFTP
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get main.py main.py' 'get database.json database.json' | $SFTP
+          echo "5fbdb63fca9e9e6f47f21f39e3cedad706f367682f9bcffb3fe3a21f3358e207  main.py" | sha256sum -c -
+          rm -f /tmp/apphost-key
+          echo APPHOST_V306_UPLOAD_OK
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import json, time, urllib.request
+          import deploy_ke_vps as d
+          before=d.health(); print('SEBELUM',json.dumps(before,sort_keys=True))
+          assert before.get('version')==305,before
+          j=d.signed('/admin/api/restart',b'{}'); print('RESTART',json.dumps(j,sort_keys=True))
+          assert j.get('ok') is True and j.get('restart') is True
+          deadline=time.time()+120; last=None
+          while time.time()<deadline:
+              try:
+                  h=d.health(); last=h
+                  if h.get('version')==306 and h.get('deployEnabled') is True:
+                      print('SESUDAH',json.dumps(h,sort_keys=True)); break
+              except Exception as e: last=repr(e)
+              time.sleep(2)
+          else: raise SystemExit('health v306 tidak terverifikasi %r'%(last,))
+          st=d.signed('/admin/api/state',b'',method='GET').get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','publicHost','port','deployEnabled')},sort_keys=True))
+          assert st.get('version')=='v306'
+          res=st.get('resource') or {}; print('RESOURCE',json.dumps(res,sort_keys=True))
+          assert res.get('diskFreeBytes',0)>0,res
+          # tunggu migrasi thumbnail Supabase background (maks 90 dtk),
+          # fallback lokal yang valid juga diterima.
+          deadline=time.time()+90; acts=[]; thumb_url=''
+          while time.time()<deadline:
+              with urllib.request.urlopen('http://45.13.237.169:15525/v1/activity-listing/main',timeout=15) as r:
+                  acts=(json.loads(r.read().decode()).get('activities') or [])
+              if len(acts)==1 and acts[0].get('name')=='TESTING' and acts[0].get('isFeatured'):
+                  thumb_url=str(acts[0].get('thumbnail') or '')
+                  if 'supabase.co' in thumb_url: break
+              time.sleep(3)
+          print('LIST_V306',json.dumps([{'name':a.get('name'),'featured':a.get('isFeatured'),
+              'tags':a.get('tags'),'thumbnailHost':thumb_url.split('/')[2] if '://' in thumb_url else thumb_url}
+              for a in acts],sort_keys=True))
+          assert len(acts)==1 and acts[0].get('name')=='TESTING',acts
+          assert acts[0].get('isFeatured') is True,acts
+          assert acts[0].get('tags')==[{'tagType':'game_type','tagId':'roleplay'}],acts
+          assert thumb_url,acts
+          with urllib.request.urlopen('http://45.13.237.169:15525/v1/activity-listing/tags/roleplay',timeout=15) as r:
+              tag_acts=(json.loads(r.read().decode()).get('activities') or [])
+          print('TAG_ROLEPLAY',json.dumps([a.get('name') for a in tag_acts]))
+          assert [a.get('name') for a in tag_acts]==['TESTING'],tag_acts
+          req=urllib.request.Request(thumb_url,headers={'User-Agent':'pkxd-v306-verify'})
+          with urllib.request.urlopen(req,timeout=20) as r:
+              raw=r.read(); ctype=r.headers.get('Content-Type')
+          print('THUMB_V306',json.dumps({'host':thumb_url.split('/')[2],'contentType':ctype,
+              'bytes':len(raw),'magic':raw[:4].hex()},sort_keys=True))
+          assert raw[:3]==b'\xff\xd8\xff' or raw[:8]==b'\x89PNG\r\n\x1a\n',raw[:16]
+          full=d.signed('/admin/api/state',b'',method='GET'); ugc=full.get('ugc') or {}
+          uacts=ugc.get('activities') or []
+          print('UGC_STATE',json.dumps({'activities':len(uacts),
+              'system':sum(1 for a in uacts if a.get('system')),
+              'systemFeatured':sum(1 for a in uacts if a.get('system') and a.get('isFeatured')),
+              'portalSlots':len(ugc.get('portalSlots') or []),
+              'reports':len(ugc.get('reports') or [])},sort_keys=True))
+          assert len(uacts)==8 and sum(1 for a in uacts if a.get('system'))==7
+          assert not any(a.get('system') and a.get('isFeatured') for a in uacts)
+          assert len(ugc.get('portalSlots') or [])>=8
+          print('APPHOST_V306_LIVE_OK supabase=%s' % ('supabase.co' in thumb_url))
+          PY
+          curl -sS -m 8 -o /dev/null -w 'admin %{http_code}\n' http://45.13.237.169:15525/admin
