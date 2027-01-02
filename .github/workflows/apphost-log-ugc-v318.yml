@@ -30,8 +30,19 @@ jobs:
           j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
           lines=j.get('lines') or []
           print('LOG_LINES',len(lines)); print('LOG_FIRST',lines[0][:200] if lines else ''); print('LOG_LAST',lines[-1][:200] if lines else '')
-          hits=[x for x in lines if re.search(r'ugc|activit|thumbnail|searchByUser',x)]
-          print('HITS',len(hits))
-          for x in hits[-160:]:
-              print('W>',x[:2000])
+          keep=False
+          for x in lines:
+              if x.startswith('====='):
+                  keep=('ugc-' in x and '06:2' in x) or ('ugc-' in x and '06:3' in x)
+                  if keep: print('W>',x[:300])
+                  continue
+              if keep and x.strip():
+                  print('W>   ',x[:1200])
+          paths={}
+          import collections
+          c=collections.Counter()
+          for x in lines:
+              m=re.search(r'(?:GET|POST|PUT|DELETE|HEAD) (/v1[^ ]*)',x)
+              if m: c[m.group(1).split('/')[1] if len(m.group(1).split('/'))>1 else m.group(1)]+=1
+          print('V1PATHS',json.dumps(dict(c),sort_keys=True))
           PY
