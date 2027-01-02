@@ -1,0 +1,36 @@
+name: apphost-state-v323
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: State akun invisible editing
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          state=d.signed('/admin/api/state',b'',method='GET')
+          def walk(o,path=''):
+              if isinstance(o,dict):
+                  if 'nickname' in o and ('invisible' in o or 'house' in o):
+                      h=o.get('house') or {}
+                      print('ACC',o.get('nickname'),'invisible=',o.get('invisible'),'house_editing=',h.get('editing') if isinstance(h,dict) else None,'role=',o.get('role'))
+                  for k,v in o.items(): walk(v,path+'/'+str(k))
+              elif isinstance(o,list):
+                  for v in o: walk(v,path)
+          walk(state)
+          print('STATE_KEYS',sorted(state.keys()))
+          PY
