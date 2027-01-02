@@ -1,0 +1,42 @@
+name: apphost-log-pass-piggy
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  log:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ambil log pass piggy AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -uo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'ls -la log-terakhir.txt database.json main.py' 'get log-terakhir.txt /tmp/log-terakhir.txt' 'get database.json /tmp/database.json' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com || true
+          rm -f /tmp/apphost-key
+          echo '--- ukuran log ---'; wc -c /tmp/log-terakhir.txt 2>/dev/null || echo '(tidak ada)'
+          echo '--- baris pass claim piggy error ---'
+          grep -inE 'pass-v138|passxp|claim-v138|progressiveStore|pigbank|bonus|collect-all|hwn|DITOLAK|error|traceback|exception|UNHANDLED' /tmp/log-terakhir.txt 2>/dev/null | tail -n 700 || true
+          echo '--- state pass piggy akun (tanpa kredensial) ---'
+          python3 - <<'PY'
+          import json
+          st=json.load(open('/tmp/database.json'))
+          accs=st.get('accounts') or {}
+          items=accs.items() if isinstance(accs,dict) else [(a.get('uid') or a.get('id'),a) for a in accs]
+          for uid,a in items:
+              if not isinstance(a,dict): continue
+              prog=(a.get('progressiveStores') or {}).get('pass-xmas-2026') or {}
+              print('ACC',str(uid)[:8],a.get('nickname'),'coins',a.get('coins'),'gems',a.get('gems'),
+                    'passPoints',prog.get('points'),'passPurchases',prog.get('purchases'),
+                    'passXpDaily',a.get('passXpDaily'),'eventPass',a.get('eventPass'),
+                    'pigBank',a.get('pigBank'),'pigbank',a.get('pigbank'))
+          PY
+          echo LOG_PASS_PIGGY_SELESAI
