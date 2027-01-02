@@ -1,0 +1,23 @@
+name: DIAG Arcade Probe v293 (akun tes)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q curl_cffi urllib3
+      - name: Probe gumball+microgame server asli v293 (read-only)
+        env:
+          PROBE_EMAIL: ${{ secrets.PROBE_V293_EMAIL }}
+          PROBE_PASSWORD: ${{ secrets.PROBE_V293_PASSWORD }}
+        run: python -u arcade_probe_v293.py
