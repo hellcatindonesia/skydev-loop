@@ -27,7 +27,7 @@ jobs:
           import json
           st=json.load(open('/tmp/database.json'))
           for uid,acc in (st.get('accounts') or {}).items():
-              print('ACC',uid[:8],json.dumps({k:acc.get(k) for k in ('nickname','name','code','role','tier','email') if k in acc},sort_keys=True))
+              print('ACCKEYS',uid[:8],sorted(acc.keys())); print('ACC',uid[:8],json.dumps({k:v for k,v in acc.items() if isinstance(v,(str,int,float,bool)) and k not in ('passwordHash','token','deviceId')},sort_keys=True)[:900])
           acts=(st.get('ugc302') or {}).get('activities') or {}
           for aid,rec in acts.items():
               if rec.get('system'): continue
