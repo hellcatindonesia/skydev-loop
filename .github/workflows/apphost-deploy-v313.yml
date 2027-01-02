@@ -1,0 +1,64 @@
+name: apphost-deploy-v313
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy v313 Parkour bintang+leaderboard AppHost via SFTP + signed restart
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/work && cd /tmp/work
+          printf '%s\n' 'get main.py main.py' 'get main.py main-v312-backup.py' | $SFTP
+          echo "d7de9861af8b1acd97081a7f6bfe052116a762a688285bfb58798326a03477ef  main.py" | sha256sum -c -
+          python3 "$GITHUB_WORKSPACE/deploy/patch_v313.py" main.py main-v313.py && mv main-v313.py main.py
+          grep -q 'SERVER_VERSION=313' main.py
+          grep -q 'rnk-v313' main.py
+          grep -q 'rnk-v313' main.py
+          python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
+          echo "e97614e02846cb54d829d1fb5f1cf6189eb56a8c22e583b4dc0b66e1fd2b1c67  main.py" | sha256sum -c -
+          printf '%s\n' 'put main-v312-backup.py server-v312-rollback.py' 'put main.py main.py' 'ls -la main.py server-v312-rollback.py' | $SFTP
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get main.py main.py' | $SFTP
+          echo "e97614e02846cb54d829d1fb5f1cf6189eb56a8c22e583b4dc0b66e1fd2b1c67  main.py" | sha256sum -c -
+          rm -f /tmp/apphost-key
+          echo APPHOST_V313_UPLOAD_OK
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import json, time
+          import deploy_ke_vps as d
+          before=d.health(); print('SEBELUM',json.dumps(before,sort_keys=True))
+          assert before.get('version')==312,before
+          j=d.signed('/admin/api/restart',b'{}'); print('RESTART',json.dumps(j,sort_keys=True))
+          assert j.get('ok') is True and j.get('restart') is True
+          deadline=time.time()+120; last=None
+          while time.time()<deadline:
+              try:
+                  h=d.health(); last=h
+                  if h.get('version')==313 and h.get('deployEnabled') is True:
+                      print('SESUDAH',json.dumps(h,sort_keys=True)); break
+              except Exception as e: last=repr(e)
+              time.sleep(2)
+          else: raise SystemExit('health v313 tidak terverifikasi %r'%(last,))
+          st=d.signed('/admin/api/state',b'',method='GET').get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','publicHost','port','deployEnabled')},sort_keys=True))
+          assert st.get('version')=='v313'
+          res=st.get('resource') or {}; print('RESOURCE',json.dumps(res,sort_keys=True))
+          assert res.get('diskFreeBytes',0)>0,res
+          print('APPHOST_V313_LIVE_OK')
+          PY
+          curl -sS -m 8 -o /dev/null -w 'admin %{http_code}\n' http://45.13.237.169:15525/admin
