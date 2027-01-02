@@ -30,12 +30,11 @@ jobs:
           j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
           lines=j.get('lines') or []
           print('LOG_LINES',len(lines))
+          keep=False
           for x in lines:
-              if not re.search(r'\[2027-01-02 03:(0[5-9]|1[0-9]|2[0-2]):',x):
-                  continue
-              low=x.lower()
-              if any(s in low for s in ('ugc','activity','thumbnail','thumb','portal','featured','/v1/','http ')):
-                  if 'pet-data-v51' in low or 'path=page' in low:
-                      continue
+              m=re.search(r'\[2027-01-02 03:(0[5-9]|1[0-9]|2[0-2]):.*\] #\d+ ([^ ]+)',x)
+              if m:
+                  keep=m.group(2) in ('ugc-http-v302','ugc-v302','ugc-v304','ugc-v305')
+              if keep and x.strip():
                   print('W>',x[:1400])
           PY
