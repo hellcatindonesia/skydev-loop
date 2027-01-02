@@ -1,0 +1,54 @@
+name: apphost-log-ugc-v324b
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log Builder avatar 14.58-15.25 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          j=d.signed('/admin/api/log?lines=5000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines),'server',j.get('server'),'logMode',j.get('logMode'))
+          heads=[x for x in lines if x.startswith('=====')]
+          if heads:
+              print('LOG_FIRST_HEAD',heads[0][:200])
+              print('LOG_LAST_HEAD',heads[-1][:200])
+          keep=False
+          keys=('ugc','allocation','spawn','multi-sesi','posisi','avatar','resync','layer','room','join','teleport','activity','pet-remote','pet-pos','house-v222','house-diag','nama-v279','sync-carry','jump','c-pertama','tbulvb','announce','presence','pl ','pl=','login pid','sesi baru','tutup','disconnect','leave','kursi','seat','slot_interaction','init_pos','world_spawned','spawn_known','gagal','anomali','ditahan','dibuang','batal')
+          for x in lines:
+              if x.startswith('====='):
+                  m=re.search(r'\[2027-01-02 (07:5[8-9]|08:[0-2][0-9]):',x)
+                  keep=bool(m)
+                  if keep: print('W>',x[:400])
+                  continue
+              if keep and any(k in x.lower() for k in keys):
+                  print('W>   ',x[:1800])
+          state=d.signed('/admin/api/state',b'',method='GET')
+          st=state.get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','logMode','logBytes')},sort_keys=True))
+          for s in (st.get('sessions') or []):
+              print('SESSION',json.dumps({'pid':s.get('pid'),'nick':s.get('nickname'),'slot':s.get('slot'),'joined':s.get('joined'),'transport':s.get('transport'),'uid8':str(s.get('uid') or '')[:8]},sort_keys=True))
+          for a in (state.get('accounts') or []):
+              nick=str(a.get('nickname') or '')
+              if nick.startswith('Admin') or nick.startswith('JollyFalcon'):
+                  print('ACC',json.dumps({k:a.get(k) for k in ('nickname','online','level','role','roleTier','subscription','skin','hairStyle','holdableId','equipped','houseType','houseSlot','houseLocked')},sort_keys=True),'activePet8',str(a.get('activePetId') or '')[:8])
+          for a in ((state.get('ugc') or {}).get('activities') or []):
+              if not a.get('system'):
+                  print('UGC_ACT',json.dumps({k:a.get(k) for k in ('id','name','status','wireStatus317','draftDirty317','visits','ownerNickname')},sort_keys=True),'owner8',str(a.get('ownerId') or '')[:8])
+          PY
