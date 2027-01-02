@@ -1,0 +1,40 @@
+name: apphost-log-ugc-youni-v317
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log Builder publish status + Youni urutan
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          full=d.signed('/admin/api/state',b'',method='GET')
+          ugc=full.get('ugc') or {}
+          print('UGC_SUMMARY',json.dumps({'activities':len(ugc.get('activities') or []),'portalSlots':len(ugc.get('portalSlots') or []),'reports':len(ugc.get('reports') or [])},sort_keys=True))
+          for a in ugc.get('activities') or []:
+              print('UGC_ACT',json.dumps({k:a.get(k) for k in ('id','name','status','isFeatured','featured','thumbnail','visits','portalSlot','system','tags','ownerNickname','ccu')},sort_keys=True))
+          j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          keep=False
+          for x in lines:
+              m=re.search(r'\[2027-01-02 (0[0-9]|1[0-9]):[0-9]{2}:[0-9]{2}.*\] #\d+ ([^ ]+)',x)
+              if m:
+                  keep=m.group(2) in ('ugc-http-v302','ugc-v302','ugc-v304','ugc-v305','ugc-v306','youni-v129','youni-v198','youni-v200','youni-v242','youni-v254')
+              if keep and x.strip():
+                  print('W>',x[:1600])
+          PY
