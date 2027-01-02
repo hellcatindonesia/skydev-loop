@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Log chat freeze 18.35-19.00 WIB
+      - name: Log chat crash v2 18.56-20.35 WIB
         env:
           PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
           PKXD_VPS_URL: http://45.13.237.169:15525
@@ -25,14 +25,14 @@ jobs:
           j=d.signed('/admin/api/log?lines=5000',b'',method='GET')
           lines=j.get('lines') or []
           print('LOG_LINES',len(lines))
-          # 18:35-19:00 WIB = 11:35-12:00 UTC. Print heads and chat-related detail.
+          # 18:56-20:35 WIB = 11:56-13:35 UTC. Print heads and chat-related detail.
           cur=''
           sel=[]
           for x in lines:
               if x.startswith('====='):
                   cur=x
-                  if re.search(r'\[2027-01-02 11:(3[5-9]|[4-5][0-9]):',x): sel.append(x)
-              elif re.search(r'\[2027-01-02 11:(3[5-9]|[4-5][0-9]):',cur) and re.search(r'chat|typing|closed|wkwk|public|message|disconnect|timeout',x,re.I):
+                  if re.search(r'\[2027-01-02 (11:(5[6-9])|12:[0-5][0-9]|13:([0-2][0-9]|3[0-5])):',x): sel.append(x)
+              elif re.search(r'\[2027-01-02 (11:(5[6-9])|12:[0-5][0-9]|13:([0-2][0-9]|3[0-5])):',cur) and re.search(r'chat|typing|closed|wkwk|public|message|disconnect|timeout',x,re.I):
                   sel.append('  '+x)
           kinds=collections.Counter()
           for x in sel:
