@@ -30,11 +30,8 @@ jobs:
           j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
           lines=j.get('lines') or []
           print('LOG_LINES',len(lines)); print('LOG_FIRST',lines[0][:200] if lines else ''); print('LOG_LAST',lines[-1][:200] if lines else '')
-          for x in lines:
-              m=re.search(r'\[2027-01-02 (\d\d):(\d\d):(\d\d)',x)
-              if not m: continue
-              t=int(m.group(1))*3600+int(m.group(2))*60+int(m.group(3))
-              if t < 6*3600+10*60: continue
-              if re.search(r'ugc|activit|thumbnail|searchByUser|draft/list|HTTP|http',x):
-                  print('W>',x[:2000])
+          hits=[x for x in lines if re.search(r'ugc|activit|thumbnail|searchByUser',x)]
+          print('HITS',len(hits))
+          for x in hits[-160:]:
+              print('W>',x[:2000])
           PY
