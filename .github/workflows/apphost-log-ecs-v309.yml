@@ -33,7 +33,7 @@ jobs:
           tags=Counter()
           for x in lines:
               m=re.search(r'\[2027-01-02 03:4[0-7]:.*\] #\d+ ([^ ]+)',x)
-              if m: tags[m.group(2)]+=1
+              if m: tags[m.group(1)]+=1
           print('TAGS_WINDOW',json.dumps(dict(tags),sort_keys=True))
           keep=False
           for x in lines:
@@ -46,7 +46,7 @@ jobs:
           for x in lines:
               m=re.search(r'\[2027-01-02 03:4[0-7]:\d\d\] #\d+ ([^ ]+)',x)
               if not m: continue
-              tag=m.group(2)
+              tag=m.group(1)
               if tag.startswith('ecs') or tag in ('login','room','session','tcp','allocation','matchmaking-v288','ugc-v305','ugc-v304'):
                   print('W>',x[:1600])
           PY
