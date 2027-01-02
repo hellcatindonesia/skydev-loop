@@ -1,0 +1,43 @@
+name: apphost-log-ugc-teleport
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log UGC teleport AppHost
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, re
+          import deploy_ke_vps as d
+          h=d.health(); print('HEALTH',json.dumps(h,sort_keys=True))
+          full=d.signed('/admin/api/state',b'',method='GET')
+          st=full.get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts')},sort_keys=True))
+          ugc=full.get('ugc') or {}
+          for a in (ugc.get('activities') or []):
+              print('UGC_ACT',json.dumps(a,sort_keys=True,default=str)[:1200])
+          print('UGC_PORTALS',json.dumps(ugc.get('portalSlots'),sort_keys=True,default=str)[:2000])
+          j=d.signed('/admin/api/log?lines=12000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          pat=re.compile(r'ugc|allocation|activity|init_pos|JoinedRoom|tbugv|tcp-|UNHANDLED|ANOMALI|mechanic|room=',re.I)
+          hits=[x for x in lines if pat.search(x)]
+          print('LOG_HITS',len(hits))
+          for x in hits[-500:]:
+              print('LOG>',x[:500])
+          print('LOG_TAIL_BEGIN')
+          for x in lines[-160:]:
+              print('TAIL>',x[:500])
+          PY
