@@ -1,0 +1,72 @@
+name: apphost-deploy-v295
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy v295 audit-fix AppHost via SFTP + signed restart
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/work && cd /tmp/work
+          printf '%s\n' 'get main.py main.py' 'get main.py main-v294-backup.py' 'get vps-config.json vps-config.json' | $SFTP
+          echo "dc921045680b83cc523cc30b1301eda534d0e6ba147e02aa6bb50dd46569396e  main.py" | sha256sum -c -
+          python3 "$GITHUB_WORKSPACE/deploy/patch_v295.py" main.py
+          grep -q 'SERVER_VERSION=295' main.py
+          grep -q 'v295 P0 identity/db' main.py
+          python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
+          echo "a9896826a251e67a677fdfcc91c7beda09c52316f01e4f60b24e01c50f141ed0  main.py" | sha256sum -c -
+          python3 - <<'PY'
+          import json,secrets,time
+          cfg=json.load(open('vps-config.json'))
+          if len(str(cfg.get('jwtSecret') or ''))<32:
+              cfg['jwtSecret']=secrets.token_hex(32)
+              cfg['jwtLegacyUntil']=int(time.time())+7*86400
+              print('jwtSecret config dibuat, legacy 7 hari')
+          else:
+              print('jwtSecret config sudah ada')
+          json.dump(cfg,open('vps-config.json','w'),indent=1)
+          print('config keys',sorted(cfg.keys()))
+          PY
+          printf '%s\n' 'put main-v294-backup.py server-v294-rollback.py' 'put vps-config.json vps-config.json' 'put main.py main.py' 'ls -la main.py server-v294-rollback.py vps-config.json' | $SFTP
+          mkdir -p /tmp/verify && cd /tmp/verify
+          printf '%s\n' 'get main.py main.py' | $SFTP
+          echo "a9896826a251e67a677fdfcc91c7beda09c52316f01e4f60b24e01c50f141ed0  main.py" | sha256sum -c -
+          rm -f /tmp/apphost-key
+          echo APPHOST_V295_UPLOAD_OK
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import json,time
+          import deploy_ke_vps as d
+          before=d.health(); print('SEBELUM',json.dumps(before,sort_keys=True))
+          j=d.signed('/admin/api/restart',b'{}'); print('RESTART',json.dumps(j,sort_keys=True))
+          assert j.get('ok') is True and j.get('restart') is True
+          deadline=time.time()+120; last=None
+          while time.time()<deadline:
+              try:
+                  h=d.health(); last=h
+                  if h.get('version')==295 and h.get('deployEnabled') is True:
+                      print('SESUDAH',json.dumps(h,sort_keys=True)); break
+              except Exception as e: last=repr(e)
+              time.sleep(2)
+          else: raise SystemExit('health v295 tidak terverifikasi %r'%(last,))
+          st=d.signed('/admin/api/state',b'',method='GET').get('status') or {}
+          print('STATE',json.dumps({k:st.get(k) for k in ('version','uptimeSecs','online','accounts','publicHost','port','deployEnabled')},sort_keys=True))
+          assert st.get('version')=='v295'
+          print('APPHOST_V295_LIVE_OK')
+          PY
+          curl -sS -m 8 -o /dev/null -w 'admin %{http_code}\n' http://45.13.237.169:15525/admin
