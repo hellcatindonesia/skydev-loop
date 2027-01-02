@@ -4,7 +4,7 @@ import asyncio, json, os, struct, time
 import lookup_uuid as L
 import gift_diag as G
 
-ACT = "3e7cec3f-1ae9-4ba2-a19b-a6339e0f9b23"
+ACT = "0d2522bd-b29a-4809-af63-5f72263d2deb"
 
 def fields(buf):
     out = {}
