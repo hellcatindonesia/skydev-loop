@@ -37,7 +37,7 @@ jobs:
           PY
           python3 "$GITHUB_WORKSPACE/deploy/patch_v304.py" main.py main-v304.py && mv main-v304.py main.py
           grep -q 'SERVER_VERSION=304' main.py
-          grep -q '_ugc303_mechanic' main.py
+          grep -q '_ugc302_mechanic' main.py
           grep -q 'ugc-v304' main.py
           grep -q 'pkxd-mini-activity' main.py
           python3 -c "import ast;ast.parse(open('main.py').read(),feature_version=(3,6));print('syntax 3.6 OK')"
