@@ -1,0 +1,43 @@
+name: apphost-log-ugc-v326
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log Builder avatar detail 16.00-16.09 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          j=d.signed('/admin/api/log?lines=5000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines),'server',j.get('server'))
+          heads=[x for x in lines if x.startswith('=====')]
+          if heads:
+              print('LOG_FIRST_HEAD',heads[0][:200])
+              print('LOG_LAST_HEAD',heads[-1][:200])
+          spam=('pet-data-v51','katalog-','config-portal','diag188-http','DIAG-quest','quest-','cap-v291','achievement','hud-v271','youni','progressive','daily-streak','vhc-','config-v187','ecs-','mgt-','rnk-','buff-','fishing','lootbox','pet-req','pet-details','egg-details','pet-evolution','powerup-v160','party-v314','house-pet-v201','admin-v141','interaksi-v118','interaksi-v119')
+          keep=False; kind=''
+          for x in lines:
+              if x.startswith('====='):
+                  m=re.search(r'\[2027-01-02 09:0[0-9]:.*\] #\d+ (\S+) =====',x)
+                  keep=bool(m); kind=m.group(1) if m else ''
+                  if keep and not kind.startswith(spam): print('W>',x[:400])
+                  continue
+              if keep and not kind.startswith(spam) and x.strip():
+                  if any(s in x for s in ('resp_headers','authorization=','ua=','sig_rsa','x-amz')): continue
+                  print('W>   ',x[:2500])
+          PY
