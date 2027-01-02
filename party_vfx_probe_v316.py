@@ -36,10 +36,27 @@ class Bot:
     def __init__(self, label):
         self.label = label; self.sock = None; self.fr = None
         self.uid = ""; self.gsid = ""; self.host = ""; self.port = 0
-    async def login(self, email, password, device):
+    async def login(self, email, password, device, dest_uid=None):
         L.apply_panel_versions()
         async with L.AsyncSession(impersonate="chrome110", verify=False) as sess:
-            jwt, alloc = await L.login_and_allocate(email, password, device, sess)
+            if dest_uid:
+                jwt = await L.login_only(email, password, device, sess)
+                alloc = None
+                if jwt:
+                    import json as _json
+                    body = {"userToken": jwt,
+                            "gameServerProtocolVersion": L.GAME_PROTOCOL,
+                            "isPrivate": False,
+                            "destinationUserId": dest_uid}
+                    r = await sess.post(
+                        L.LOBBY_URL + "/lobby/allocation",
+                        data=_json.dumps(body, separators=(",", ":")).encode(),
+                        headers=L.HEADERS_BASE.copy(), timeout=20)
+                    print(self.label, "alloc-dest status", r.status_code, flush=True)
+                    try: alloc = r.json()
+                    except Exception: alloc = {}
+            else:
+                jwt, alloc = await L.login_and_allocate(email, password, device, sess)
         if not alloc:
             print(self.label, "login gagal", flush=True); return False
         self.uid = jwt_uid(jwt)
@@ -97,7 +114,7 @@ async def main():
     try:
         if not await a.login(creds[0][0], creds[0][1], "probe-party-316a"):
             return 1
-        if not await b.login(creds[1][0], creds[1][1], "probe-party-316b"):
+        if not await b.login(creds[1][0], creds[1][1], "probe-party-316b", dest_uid=a.uid):
             return 1
         print("GSID sama:", a.gsid == b.gsid, a.gsid, b.gsid, flush=True)
         b.send("party", "current-awal-b", fld(1, 0))
@@ -117,7 +134,7 @@ async def main():
         a.send("party", "start-public-2", start_payload(a, False), 4)
         b.close(); time.sleep(2)
         b2 = Bot("B2")
-        if await b2.login(creds[1][0], creds[1][1], "probe-party-316b2"):
+        if await b2.login(creds[1][0], creds[1][1], "probe-party-316b2", dest_uid=a.uid):
             b2.drain("b2-login-party-aktif", 3)
             b2.send("party", "current-b2-newcomer", fld(1, 0), 4)
             a.send("party", "stop-public-2", fld(1, 3), 4)
