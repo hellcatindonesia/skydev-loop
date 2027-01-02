@@ -22,22 +22,16 @@ jobs:
           import re,json
           import deploy_ke_vps as d
           print('HEALTH',json.dumps(d.health(),sort_keys=True))
-          full=d.signed('/admin/api/state',b'',method='GET')
-          ugc=full.get('ugc') or {}
-          for a in ugc.get('activities') or []:
-              if not a.get('system'):
-                    print('UGC_ACT',json.dumps(a,sort_keys=True))
           j=d.signed('/admin/api/log?lines=40000',b'',method='GET')
           lines=j.get('lines') or []
-          print('LOG_LINES',len(lines)); print('LOG_LAST',lines[-1][:200] if lines else '')
-          # jendela 06:36-06:42 UTC = 13:36-13:42 WIB, blok utuh
+          print('LOG_LINES',len(lines))
           keep=False
           for x in lines:
               if x.startswith('====='):
                   m=re.search(r'\[2027-01-02 (06:(3[6-9]|4[0-2]):\d\d)',x)
-                  keep=bool(m) and any(k in x for k in ('ugc','http-v302'))
+                  keep=bool(m) and ('ugc' in x)
                   if keep: print('W>',x[:300])
                   continue
-            if keep and x.strip():
+              if keep and x.strip():
                   print('W>   ',x[:1400])
           PY
