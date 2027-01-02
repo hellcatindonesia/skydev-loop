@@ -1,0 +1,227 @@
+name: apphost-config-indoplay
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  config-domain:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Terapkan config domain indoplay AppHost + signed restart
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://game.indoplay.my.id:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import socket
+          for host in ("game.indoplay.my.id", "match.indoplay.my.id"):
+              ips = sorted({x[4][0] for x in socket.getaddrinfo(host, 15525, type=socket.SOCK_STREAM)})
+              print("DNS", host, ips)
+              assert ips == ["45.13.237.169"], (host, ips)
+          PY
+          for host in game.indoplay.my.id match.indoplay.my.id 45.13.237.169; do
+            echo "health $host"
+            curl -fsS -m 10 "http://$host:15525/health"
+            echo
+          done
+
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          BACKUP="vps-config-backup-sebelum-indoplay-v313.json"
+
+          printf '%s\n' 'get vps-config.json /tmp/vps-config-before.json' | $SFTP
+          if printf '%s\n' "ls -la $BACKUP" | $SFTP > /tmp/backup-list.txt 2>/tmp/backup-list.err; then
+            echo BACKUP_REMOTE_SUDAH_ADA
+            cat /tmp/backup-list.txt
+          else
+            echo BACKUP_REMOTE_BELUM_ADA
+          fi
+
+          python3 - <<'PY'
+          import copy, json, os
+          before_path = "/tmp/vps-config-before.json"
+          after_path = "/tmp/vps-config-after.json"
+          state_path = "/tmp/config-indoplay-state.txt"
+          with open(before_path, encoding="utf-8") as f:
+              before = json.load(f)
+          keys = ("publicHost", "publicBaseUrl", "matchHost", "singlePort", "bind")
+          print("CONFIG_SEBELUM", json.dumps({k: before.get(k) for k in keys}, sort_keys=True))
+          old = {
+              "publicHost": "45.13.237.169",
+              "publicBaseUrl": "http://45.13.237.169:15525",
+              "matchHost": "apps1.vynzzhost.com",
+              "singlePort": 15525,
+          }
+          target = {
+              "publicHost": "game.indoplay.my.id",
+              "publicBaseUrl": "http://game.indoplay.my.id:15525",
+              "matchHost": "match.indoplay.my.id",
+              "singlePort": 15525,
+          }
+          current = {k: before.get(k) for k in target}
+          assert before.get("bind") == "0.0.0.0", before.get("bind")
+          if current == target:
+              state = "sudah-domain"
+              after = copy.deepcopy(before)
+          elif current == old:
+              state = "ubah"
+              after = copy.deepcopy(before)
+              after.update(target)
+          else:
+              raise SystemExit("config awal tidak sesuai pola lama/target: %r" % (current,))
+          # Hanya empat field target yang boleh berubah; secret dan
+          # field lain harus identik secara parsed JSON.
+          for key in set(before) | set(after):
+              if key not in target:
+                  assert before.get(key) == after.get(key), key
+          assert {k: after.get(k) for k in target} == target
+          with open(after_path, "w", encoding="utf-8") as f:
+              json.dump(after, f, ensure_ascii=False, indent=2, sort_keys=True)
+              f.write("\n")
+          os.chmod(after_path, 0o600)
+          with open(state_path, "w", encoding="utf-8") as f:
+              f.write(state + "\n")
+          print("CONFIG_STATE", state)
+          print("CONFIG_TARGET", json.dumps({k: after.get(k) for k in keys}, sort_keys=True))
+          PY
+
+          STATE="$(cat /tmp/config-indoplay-state.txt)"
+          if [ "$STATE" = "ubah" ]; then
+            cp /tmp/vps-config-before.json "/tmp/$BACKUP"
+            chmod 600 "/tmp/$BACKUP"
+            printf '%s\n' "put /tmp/$BACKUP $BACKUP" 'put /tmp/vps-config-after.json vps-config.json' | $SFTP
+            echo CONFIG_DOMAIN_UPLOAD_OK
+          else
+            grep -q "$BACKUP" /tmp/backup-list.txt
+            echo CONFIG_DOMAIN_SUDAH_TERPASANG_BACKUP_TETAP
+          fi
+          printf '%s\n' 'get vps-config.json /tmp/vps-config-verify.json' "ls -la vps-config.json $BACKUP" | $SFTP
+          python3 - <<'PY'
+          import json
+          with open("/tmp/vps-config-before.json", encoding="utf-8") as f:
+              before = json.load(f)
+          with open("/tmp/vps-config-verify.json", encoding="utf-8") as f:
+              verify = json.load(f)
+          target = {
+              "publicHost": "game.indoplay.my.id",
+              "publicBaseUrl": "http://game.indoplay.my.id:15525",
+              "matchHost": "match.indoplay.my.id",
+              "singlePort": 15525,
+          }
+          assert {k: verify.get(k) for k in target} == target, {k: verify.get(k) for k in target}
+          for key in set(before) | set(verify):
+              if key not in target:
+                  assert before.get(key) == verify.get(key), key
+          print("CONFIG_DOWNLOAD_BACK_OK", json.dumps(target, sort_keys=True))
+          PY
+
+          python3 - <<'PY'
+          import json, time
+          import deploy_ke_vps as d
+
+          def safe_state():
+              j = d.signed("/admin/api/state", b"", method="GET")
+              st = j.get("status") or {}
+              return {k: st.get(k) for k in (
+                  "version", "uptimeSecs", "online", "accounts",
+                  "publicHost", "port", "singlePort", "deployEnabled")}
+
+          before_health = d.health()
+          before_state = safe_state()
+          print("SEBELUM_RESTART", json.dumps(
+              {"health": before_health, "state": before_state}, sort_keys=True))
+          assert before_health.get("version") == 313, before_health
+          assert before_health.get("deployEnabled") is True, before_health
+          assert before_state.get("version") == "v313", before_state
+          assert before_state.get("publicHost") in (
+              "45.13.237.169", "game.indoplay.my.id"), before_state
+          assert before_state.get("port") == 15525, before_state
+
+          restart = d.signed("/admin/api/restart", b"{}")
+          print("RESTART", json.dumps(restart, sort_keys=True))
+          assert restart.get("ok") is True and restart.get("restart") is True, restart
+
+          deadline = time.time() + 120
+          last = None
+          while time.time() < deadline:
+              try:
+                  health = d.health()
+                  state = safe_state()
+                  last = {"health": health, "state": state}
+                  uptime = state.get("uptimeSecs")
+                  before_uptime = before_state.get("uptimeSecs")
+                  reset = (isinstance(uptime, int)
+                           and isinstance(before_uptime, int)
+                           and uptime < before_uptime)
+                  if (health.get("version") == 313
+                          and health.get("deployEnabled") is True
+                          and state.get("version") == "v313"
+                          and state.get("publicHost") == "game.indoplay.my.id"
+                          and state.get("port") == 15525
+                          and state.get("singlePort") is True
+                          and reset):
+                      print("SESUDAH_RESTART", json.dumps(last, sort_keys=True))
+                      break
+              except Exception as e:
+                  last = {"error": repr(e)}
+              time.sleep(2)
+          else:
+              raise SystemExit("config domain tidak terverifikasi sesudah restart: %r" % (last,))
+
+          # Route allocation hidup. Tanpa token memang harus 401;
+          # host allocation sendiri berasal dari PUBLIC_HOST yang
+          # baru diverifikasi di state (game.indoplay.my.id:15525).
+          import urllib.error, urllib.request
+          req = urllib.request.Request(
+              "http://game.indoplay.my.id:15525/lobby/allocation",
+              data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+          try:
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  body = resp.read().decode("utf-8", "replace")
+                  print("ALLOCATION_TANPA_TOKEN", resp.status, body[:300])
+                  raise SystemExit("allocation tanpa token tidak boleh sukses")
+          except urllib.error.HTTPError as e:
+              body = e.read().decode("utf-8", "replace")
+              print("ALLOCATION_TANPA_TOKEN", e.code, body[:300])
+              assert e.code == 401, (e.code, body)
+
+          log = d.signed("/admin/api/log?lines=5000", b"", method="GET")
+          lines = log.get("lines") or []
+          hits = [x for x in lines if "public_host=game.indoplay.my.id" in x]
+          print("LOG_PUBLIC_HOST_DOMAIN", json.dumps(hits[-3:], ensure_ascii=False))
+          assert hits, "startup log public_host domain tidak ditemukan"
+          print("APPHOST_CONFIG_INDOPlay_LIVE_OK".upper())
+          PY
+
+          printf '%s\n' 'get vps-config.json /tmp/vps-config-after-restart.json' "ls -la vps-config.json $BACKUP" | $SFTP
+          python3 - <<'PY'
+          import json
+          with open("/tmp/vps-config-after-restart.json", encoding="utf-8") as f:
+              cfg = json.load(f)
+          target = {
+              "publicHost": "game.indoplay.my.id",
+              "publicBaseUrl": "http://game.indoplay.my.id:15525",
+              "matchHost": "match.indoplay.my.id",
+              "singlePort": 15525,
+          }
+          assert {k: cfg.get(k) for k in target} == target
+          assert cfg["publicHost"] != cfg["matchHost"]
+          print("CONFIG_SESUDAH_RESTART_OK", json.dumps(target, sort_keys=True))
+          print("MATCH_HOST_BEDA_STRING_OK", cfg["matchHost"])
+          PY
+          rm -f /tmp/apphost-key /tmp/vps-config-before.json /tmp/vps-config-after.json /tmp/vps-config-verify.json /tmp/vps-config-after-restart.json "/tmp/$BACKUP"
+          for host in game.indoplay.my.id match.indoplay.my.id 45.13.237.169; do
+            echo "health akhir $host"
+            curl -fsS -m 10 "http://$host:15525/health"
+            echo
+            curl -fsS -m 10 -o /dev/null -w "admin $host HTTP %{http_code}\n" "http://$host:15525/admin"
+          done
+          echo APPHOST_CONFIG_INDOPlay_OK | tr '[:lower:]' '[:upper:]'
