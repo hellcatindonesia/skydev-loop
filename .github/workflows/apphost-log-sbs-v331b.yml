@@ -1,0 +1,48 @@
+name: apphost-log-sbs-v331b
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log SBS Error None semua kind 16.48-17.05 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json,collections
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          j=d.signed('/admin/api/log?lines=5000',b'',method='GET')
+          lines=j.get('lines') or []
+          heads=[x for x in lines if x.startswith('=====')]
+          print('LOG_LINES',len(lines))
+          if heads:
+              print('LOG_FIRST_HEAD',heads[0][:200])
+              print('LOG_LAST_HEAD',heads[-1][:200])
+          kinds=collections.Counter()
+          for x in heads:
+              m=re.search(r'#\d+ (\S+) =====',x)
+              if m: kinds[m.group(1)]+=1
+          print('W> KINDS',json.dumps(dict(kinds.most_common(60)),sort_keys=True)[:3000])
+          spam=('pet-data','katalog-','config-','diag188','DIAG-','quest-','cap-v291','achievement','hud-','youni','progressive','daily-streak','vhc-','ecs-','mgt-','rnk-','buff-','fishing','lootbox','pet-req','pet-details','egg-','powerup','party-','house-pet','admin-','interaksi-','RINGKASAN','spawn-','sync-','presence','avatar-','pet-sync','udp','C-relay','relay')
+          keep=False; kind=''
+          for x in lines:
+              if x.startswith('====='):
+                  m=re.search(r'\[2027-01-02 (09:(4[8-9]|5[0-9])|10:0[0-5]):.*\] #\d+ (\S+) =====',x)
+                  keep=bool(m); kind=m.group(3) if m else ''
+                  if keep and not kind.startswith(spam): print('W>',x[:400])
+                  continue
+              if keep and not kind.startswith(spam) and x.strip():
+                  if any(s in x for s in ('resp_headers','authorization=','ua=','sig_rsa','x-amz')): continue
+                  print('W>   ',x[:2500])
+          PY
