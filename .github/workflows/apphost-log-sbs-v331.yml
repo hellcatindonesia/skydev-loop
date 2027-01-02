@@ -1,0 +1,50 @@
+name: apphost-log-sbs-v331
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log SBS Error None 16.45-17.00 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines),'server',j.get('server'))
+          heads=[x for x in lines if x.startswith('=====')]
+          if heads:
+              print('LOG_FIRST_HEAD',heads[0][:200])
+              print('LOG_LAST_HEAD',heads[-1][:200])
+          keep=False; kind=''
+          for x in lines:
+              if x.startswith('====='):
+                  m=re.search(r'\[2027-01-02 09:(4[5-9]|5[0-9]):.*\] #\d+ (\S+) =====',x)
+                  keep=bool(m); kind=m.group(1) if m else ''
+                  if keep and any(s in kind for s in ('buy','sbs','store','katalog','offer')):
+                      print('W>',x[:400])
+                  continue
+              if keep and x.strip() and any(s in kind for s in ('buy','sbs','store','katalog','offer')):
+                  if any(s in x for s in ('resp_headers','authorization=','ua=','sig_rsa','x-amz')): continue
+                  print('W>   ',x[:2500])
+          state=d.signed('/admin/api/state',b'',method='GET')
+          for a in state.get('accounts') or []:
+              print('W> ACC',json.dumps({k:a.get(k) for k in ('nickname','userId','coins','gems','sbsPurchased','sbsPurchasedAt')},sort_keys=True)[:2000])
+              po=a.get('purchasedOffers') or {}
+              if isinstance(po,dict):
+                  sbs={k:v for k,v in po.items() if 'step' in str(k)}
+                  print('W> ACC_PO_SBS',a.get('nickname'),json.dumps(sbs,sort_keys=True)[:2000],'total_po',len(po))
+          PY
