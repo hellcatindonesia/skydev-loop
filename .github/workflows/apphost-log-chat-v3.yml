@@ -1,0 +1,43 @@
+name: apphost-log-chat-v3
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log chat crash v3 20.30-20.50 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json,collections
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          j=d.signed('/admin/api/log?lines=8000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          # 18:56-20:35 WIB = 11:56-13:35 UTC. Print heads and chat-related detail.
+          cur=''
+          sel=[]
+          for x in lines:
+              if x.startswith('====='):
+                  cur=x
+                  if re.search(r'\[2027-01-02 (13:(3[0-9]|4[0-9]|50)):',x): sel.append(x)
+              elif re.search(r'\[2027-01-02 (13:(3[0-9]|4[0-9]|50)):',cur) and re.search(r'chat|typing|closed|wkwk|public|message|disconnect|timeout',x,re.I):
+                  sel.append('  '+x)
+          kinds=collections.Counter()
+          for x in sel:
+              m=re.search(r'#\d+ (\S+) =====',x)
+              if m: kinds[m.group(1)]+=1
+          print('W> KINDS',json.dumps(dict(kinds.most_common(80)),sort_keys=True)[:3500])
+          for x in sel[-250:]: print('W>',x[:700])
+          PY
