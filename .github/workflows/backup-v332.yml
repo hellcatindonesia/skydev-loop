@@ -1,0 +1,124 @@
+name: backup-v332
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ambil rollback dan daftar root AppHost via SFTP
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          test -f deploy/backup-recipient.pem
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          SFTP="sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com"
+          mkdir -p /tmp/backup-v332 && cd /tmp/backup-v332
+          printf '%s\n' 'ls -la' 'get server-v331-rollback.py server-v331-rollback.py' '-get database.json.bak database.json.bak' | $SFTP > root-listing.txt
+          grep -q 'SERVER_VERSION=331' server-v331-rollback.py
+          rm -f /tmp/apphost-key
+          ls -la server-v331-rollback.py database.json.bak 2>/dev/null || true
+          echo APPHOST_ROLLBACK_OK
+      - name: Export konsisten, dekripsi entri sensitif, rakit dan enkripsi artifact
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,hmac,io,json,os,secrets,struct,time,urllib.request,zipfile
+          base=os.environ['PKXD_VPS_URL'].rstrip('/'); key=os.environ['PKXD_DEPLOY_KEY']
+          health=json.loads(urllib.request.urlopen(base+'/health',timeout=30).read())
+          assert health.get('version')==332 and health.get('deployEnabled') is True, health
+          body=json.dumps({'maksud':'backup-pindah-apphost'},separators=(',',':')).encode()
+          ts=str(int(time.time())); nonce=secrets.token_hex(16)
+          sig=hmac.new(key.encode(),(ts+'.'+nonce+'.').encode()+body,hashlib.sha256).hexdigest()
+          req=urllib.request.Request(base+'/admin/api/backup',data=body,method='POST',headers={
+              'Content-Type':'application/json','X-PKXD-Admin':'1',
+              'X-Deploy-Timestamp':ts,'X-Deploy-Nonce':nonce,'X-Deploy-Signature':sig})
+          with urllib.request.urlopen(req,timeout=90) as r:
+              payload=r.read(); remote_sha=r.headers.get('X-Backup-Sha256')
+          assert remote_sha==hashlib.sha256(payload).hexdigest()
+
+          def decrypt295(data,arc):
+              magic=b'PKXD295E'
+              assert data.startswith(magic) and len(data)>=len(magic)+64, arc
+              salt=data[len(magic):len(magic)+16]; nonce=data[len(magic)+16:len(magic)+32]
+              cipher=data[len(magic)+32:-32]; tag=data[-32:]
+              keys=hashlib.pbkdf2_hmac('sha256',key.encode(),salt,120000,dklen=64)
+              enc_key,mac_key=keys[:32],keys[32:]
+              want=hmac.new(mac_key,magic+salt+nonce+arc.encode()+b'\x00'+cipher,hashlib.sha256).digest()
+              assert hmac.compare_digest(want,tag), arc
+              stream=bytearray(); block=0
+              while len(stream)<len(cipher):
+                  stream+=hmac.new(enc_key,nonce+struct.pack('>I',block)+arc.encode(),hashlib.sha256).digest(); block+=1
+              return bytes(a^b for a,b in zip(cipher,bytes(stream)))
+
+          files={}
+          with zipfile.ZipFile(io.BytesIO(payload)) as z:
+              assert z.testzip() is None
+              inner=json.loads(z.read('manifest-backup.json'))
+              assert inner.get('serverVersion')==332, inner.get('serverVersion')
+              for name,meta in inner['files'].items():
+                  data=z.read(name)
+                  assert len(data)==meta['bytes'] and hashlib.sha256(data).hexdigest()==meta['sha256'], name
+                  if name.endswith('.enc295'):
+                      arc=name[:-7]; files[arc]=decrypt295(data,arc)
+                  else:
+                      files[name]=data
+              files['manifest-backup.json']=z.read('manifest-backup.json')
+          required={'main.py','database.json','vps-config.json','manifest-backup.json'}
+          assert required<=set(files), sorted(files)
+          assert hashlib.sha256(files['main.py']).hexdigest()=='d0a4e47ed19c58c1f52e038203f31a7559c8e238da23fb59bd14ea3e406fa26a'
+          db=json.loads(files['database.json']); cfg=json.loads(files['vps-config.json'])
+          assert len(db.get('accounts') or {})==inner['database']['accounts']
+          assert cfg.get('publicHost')=='game.indoplay.my.id'
+          rollback=open('/tmp/backup-v332/server-v331-rollback.py','rb').read()
+          assert b'SERVER_VERSION=331' in rollback
+          files['server-v331-rollback.py']=rollback
+          bak='/tmp/backup-v332/database.json.bak'
+          if os.path.isfile(bak) and os.path.getsize(bak)>0:
+              bakdata=open(bak,'rb').read(); json.loads(bakdata); files['database.json.bak']=bakdata
+          created=int(time.time())
+          readme=f'''# Backup Private Server PK XD v332\n\nDibuat {time.strftime('%Y-%m-%d %H:%M:%S WIB',time.gmtime(created+7*3600))} dari AppHost live v332.\n\n## Isi\n\n- `main.py` server v332.\n- `server-v331-rollback.py` rollback v331.\n- `database.json` database live konsisten dan `database.json.bak` bila tersedia.\n- `vps-config.json`, `.jwt-secret`, `state.json`, dan `config/*.json` bila tersedia.\n- `manifest-v332.json` ukuran + SHA256 semua file selain manifest itu sendiri.\n- `manifest-backup.json` manifest export server.\n\n## Penting\n\nZip ini berisi database dan kredensial server. Simpan pribadi, jangan unggah ke tempat publik atau kirim ke orang lain. Foto Youni/thumbnail yang berada di Supabase Storage tidak disalin ke zip; database dan config yang menunjuk ke sana ikut dibackup. Cache katalog/gambar, log, captures, dan `.pylibs` tidak dimasukkan karena dapat dibuat ulang.\n\n## Restore ringkas\n\n1. Matikan server.\n2. Ekstrak isi zip ke root aplikasi.\n3. Pastikan `main.py`, `database.json`, `vps-config.json`, `.jwt-secret`, dan folder `config/` berada di root aplikasi.\n4. Batasi izin file sensitif menjadi 600 bila host mendukung.\n5. Nyalakan server lalu cek `/health` harus v332.\n6. Untuk rollback kode saja, ganti `main.py` dengan `server-v331-rollback.py`, lalu restart. Database/config tidak perlu diganti untuk rollback kode.\n'''
+          files['README-BACKUP-v332.md']=readme.encode()
+          manifest={
+              'format':'pkxd-private-server-backup-v332-lengkap',
+              'createdAtEpoch':created,
+              'createdAtWib':time.strftime('%Y-%m-%d %H:%M:%S WIB',time.gmtime(created+7*3600)),
+              'serverVersion':332,
+              'rollbackVersion':331,
+              'source':'AppHost live game.indoplay.my.id:15525',
+              'databaseAccounts':len(db.get('accounts') or {}),
+              'files':{name:{'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()} for name,data in sorted(files.items())},
+              'excluded':['catalog-cache','image-cache','logs','captures','.pylibs','Supabase Storage objects'],
+          }
+          out='/tmp/backup-v332/pkxd-private-server-backup-v332-20270102.zip'
+          with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for name,data in sorted(files.items()): z.writestr(name,data)
+              z.writestr('manifest-v332.json',json.dumps(manifest,indent=2,sort_keys=True).encode())
+          with zipfile.ZipFile(out) as z:
+              assert z.testzip() is None
+              names=z.namelist(); assert required|{'server-v331-rollback.py','manifest-v332.json','README-BACKUP-v332.md'}<=set(names)
+          print(json.dumps({'zipBytes':os.path.getsize(out),'zipSha256':hashlib.sha256(open(out,'rb').read()).hexdigest(),'files':names,'databaseAccounts':manifest['databaseAccounts']},indent=1))
+          PY
+          openssl cms -encrypt -binary -aes-256-cbc -in /tmp/backup-v332/pkxd-private-server-backup-v332-20270102.zip -outform DER -out pkxd-private-server-backup-v332-20270102.zip.cms deploy/backup-recipient.pem
+          rm -f /tmp/backup-v332/pkxd-private-server-backup-v332-20270102.zip /tmp/backup-v332/database.json.bak /tmp/backup-v332/server-v331-rollback.py
+          sha256sum pkxd-private-server-backup-v332-20270102.zip.cms
+          wc -c pkxd-private-server-backup-v332-20270102.zip.cms
+      - name: Upload backup terenkripsi
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkxd-backup-v332-encrypted
+          path: pkxd-private-server-backup-v332-20270102.zip.cms
+          if-no-files-found: error
+          retention-days: 1
