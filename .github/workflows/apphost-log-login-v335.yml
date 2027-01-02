@@ -1,0 +1,52 @@
+name: apphost-log-login-v335
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log login lambat durasi per kind
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json,collections,statistics
+          import deploy_ke_vps as d
+          print('W> HEALTH',json.dumps(d.health(),sort_keys=True))
+          j=d.signed('/admin/api/log?lines=30000',b'',method='GET')
+          lines=j.get('lines') or []
+          pat=re.compile(r'===== \[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\.(\d{3}) \+(\d+)ms\] #(\d+) (\S+) =====')
+          heads=[]
+          for x in lines:
+              m=pat.match(x)
+              if m: heads.append((m.group(1)+' '+m.group(2)+'.'+m.group(3),int(m.group(4)),int(m.group(5)),m.group(6)))
+          print('W> LOG_LINES',len(lines),'HEADS',len(heads))
+          if heads:
+              print('W> FIRST',heads[0]); print('W> LAST',heads[-1])
+          by=collections.defaultdict(list)
+          for ts,dur,n,kind in heads: by[kind].append(dur)
+          rows=[]
+          for kind,ds in by.items():
+              rows.append((max(ds),kind,len(ds),int(statistics.median(ds)),sum(1 for x in ds if x>=1000),sum(1 for x in ds if x>=3000)))
+          rows.sort(reverse=True)
+          for r in rows[:45]:
+              print('W> KIND max=%dms kind=%s n=%d median=%dms >=1s=%d >=3s=%d'%r)
+          slow=sorted(heads,key=lambda h:-h[1])[:50]
+          for ts,dur,n,kind in sorted(slow):
+              print('W> SLOW %s +%dms #%d %s'%(ts,dur,n,kind))
+          # urutan blok 21:50-23:10 WIB ringkas: hanya kind login/init/auth/lobby/tcp/http/supabase/katalog/gambar
+          keep=('auth','login','lobby','init','tcp','http','supabase','katalog','gambar','config','account','session','join','spawn','health','admin','error','timeout','slow','db','save','state')
+          seq=[h for h in heads if h[0]>='2027-01-02 21:30' and any(s in h[3].lower() for s in keep)]
+          print('W> SEQ_N',len(seq))
+          for ts,dur,n,kind in seq[-220:]:
+              print('W> SEQ %s +%dms #%d %s'%(ts,dur,n,kind))
+          PY
