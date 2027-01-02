@@ -1,0 +1,43 @@
+name: apphost-log-ugc-v323
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Log Builder kursi 14.40-14.52 WIB
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,json
+          import deploy_ke_vps as d
+          print('HEALTH',json.dumps(d.health(),sort_keys=True))
+          j=d.signed('/admin/api/log?lines=60000',b'',method='GET')
+          lines=j.get('lines') or []
+          print('LOG_LINES',len(lines))
+          keep=False
+          keys=('ugc','allocation','spawn','multi-sesi','posisi','avatar','resync','layer','room','join','teleport','activity')
+          for x in lines:
+              if x.startswith('====='):
+                  m=re.search(r'\[2027-01-02 07:(4[0-9]|5[0-2]):',x)
+                  keep=bool(m)
+                  if keep: print('W>',x[:400])
+                  continue
+              if keep and any(k in x.lower() for k in keys):
+                  print('W>   ',x[:1800])
+          state=d.signed('/admin/api/state',b'',method='GET')
+          print('STATE_ONLINE',json.dumps((state.get('status') or {}).get('online')))
+          for a in ((state.get('ugc') or {}).get('activities') or []):
+              if not a.get('system'):
+                  print('UGC_ACT',json.dumps({k:a.get(k) for k in ('id','name','status','wireStatus317','draftDirty317','visits','ownerId','ownerNickname')},sort_keys=True))
+          PY
