@@ -1,0 +1,44 @@
+name: apphost-diag-ugc-v320b
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Type record TESTING dan inventory Admin
+        env:
+          PKXD_DEPLOY_KEY: ${{ secrets.PKXD_DEPLOY_KEY }}
+          PKXD_VPS_URL: http://45.13.237.169:15525
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -in deploy/apphost-sftp-key.enc -out /tmp/apphost-key -pass env:PKXD_DEPLOY_KEY
+          chmod 600 /tmp/apphost-key
+          ssh-keyscan -p 2022 -t ed25519 apps1.vynzzhost.com > /tmp/known-hosts 2>/dev/null
+          printf '%s\n' 'get database.json /tmp/database.json' | sftp -b - -P 2022 -i /tmp/apphost-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known-hosts -o StrictHostKeyChecking=yes nightcode_euw9.2a69d963@apps1.vynzzhost.com
+          rm -f /tmp/apphost-key
+          python3 - <<'PY'
+          import json,collections
+          st=json.load(open('/tmp/database.json'))
+          acts=(st.get('ugc302') or {}).get('activities') or {}
+          for aid,rec in acts.items():
+              if rec.get('system'): continue
+              print('ACT',aid[:8],'type',rec.get('type'),'status',rec.get('status'),'dirty',rec.get('draftDirty317'),'items',len(rec.get('items') or []),'rooms',len(rec.get('rooms') or []),'tags',rec.get('tags'),'thumb',str(rec.get('thumbnailUrl') or '')[:80])
+          acc=(st.get('accounts') or {}).get('89ba0903-1382-4b55-8321-98423066c7b5') or {}
+          print('ADMIN_KEYS',sorted(acc.keys()))
+          for k,v in acc.items():
+              if isinstance(v,list):
+                  c=collections.Counter()
+                  for it in v:
+                      if isinstance(it,dict): c[it.get('id') or it.get('itemId') or it.get('type')]+=1
+                      else: c[it]+=1
+                  print('LIST',k,len(v),'terrain11944',c.get(11944),'sample',json.dumps(v[:3])[:300])
+              elif isinstance(v,dict):
+                  print('DICT',k,sorted(v.keys())[:30])
+          PY
