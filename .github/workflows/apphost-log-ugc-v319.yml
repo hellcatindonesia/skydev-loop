@@ -28,8 +28,8 @@ jobs:
           keep=False
           for x in lines:
               if x.startswith('====='):
-                  m=re.search(r'\[2027-01-02 (06:(3[6-9]|4[0-2]):\d\d)',x)
-                  keep=bool(m) and ('ugc' in x)
+                  m=True
+                  keep=('ugc' in x)
                   if keep: print('W>',x[:300])
                   continue
               if keep and x.strip():
